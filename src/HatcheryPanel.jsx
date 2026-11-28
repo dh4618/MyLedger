@@ -294,17 +294,20 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
                 fit="canvas"
                 label={unopened ? t('game.mysteryEgg') : creatureName(row.species)}
               />
-              <div className="dt-creature-stage">
-                {unopened ? t('game.unopened') : stageName(row.stage)}
-              </div>
             </>
           );
+          // Nothing is written under a picture. The name went first, then the stage:
+          // a dozen captions were the noisiest thing on the page, and the sprite
+          // already says which animal it is and how far along. Both still reach a
+          // screen reader — the species through the sprite's label, the stage through
+          // the card's title, the same pairing the room uses.
+          const caption = unopened ? t('game.unopened') : `${creatureName(row.species)} · ${stageName(row.stage)}`;
           // An unopened egg stays a plain card, because it holds the Open button and
           // a button inside a button is not a thing. Everything else *is* the button:
           // tapping a pet puts it on show, which is all choosing one means now.
           if (unopened) {
             return (
-              <div key={row.id} className="dt-creature-card">
+              <div key={row.id} className="dt-creature-card" title={caption}>
                 {body}
                 <button className="dt-preset-btn" onClick={() => onOpen(row.id)}>
                   <Sparkles size={13} /> {t('game.open')}
@@ -317,6 +320,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
               key={row.id}
               type="button"
               className={`dt-creature-card ${isActive ? 'active' : ''}`}
+              title={caption}
               aria-pressed={isActive}
               onClick={() => onSelect(row.id)}
             >
@@ -356,8 +360,12 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
                       title={`${creatureName(row.species)} · ${stageName(stage)}`}
                       onClick={() => (pinned ? onUnpin() : onPin(row.species, stage))}
                     >
-                      <Pixel sprite={spriteFor(row.species, stage)} size={40} />
-                      <span className="dt-album-stage">{stageName(stage)}</span>
+                      {/* Square, like the collection: the whole canvas, so a row of
+                          stages lines up on one baseline and reads as the creature
+                          growing rather than as four pictures of different shapes.
+                          No caption either — the row is a strip of pictures, and the
+                          button's title still names the stage. */}
+                      <Pixel sprite={spriteFor(row.species, stage)} size={44} fit="canvas" />
                     </button>
                   );
                 })}
