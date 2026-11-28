@@ -1247,9 +1247,17 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
   padding: 0;
   border: none;
   background: none;
-  cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  /* Taps pass through the sprite's whole 24x24 box, margins and all, and land only on
+     the patch over the pixels it draws (below). Still a real button: it takes focus
+     and Enter like any other, and a tap on the patch bubbles up to it. */
+  pointer-events: none;
+}
+.dt-resident-hit {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
 }
 /* Hatched creatures that are not the one on show wander; the one on show stays where
    the art put it, or it would walk off its carpet and leave the shadow behind. Every

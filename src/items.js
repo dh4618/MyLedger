@@ -21,6 +21,11 @@ export const ROOM = {
   // How big a creature is, which is the unit the floor is measured in: how much of
   // it a pet takes up, and how far apart two of them have to stand.
   sprite: 24,
+  // The two depths the pets who are not on show stand at: the top of the sprite's box.
+  // The back row's feet land well behind the rug's far edge, the front row's just in
+  // front of where the one on show stands (41) — and both inside the room, walk and
+  // hop included.
+  lanes: { back: 33, front: 44 },
 };
 
 // Back to front. One table, because "what is in front of what" is a fact about the
@@ -135,74 +140,77 @@ export const ITEMS = [
 
 // ---- where a pet stands ----
 //
-// The one on show stands where its furniture seats it. Everyone else spreads along
-// whatever floor is left over, which has to be worked out rather than tuned: a band
-// hand-fitted around one nest is wrong for the next one, and the whole point of the
-// catalogue is that the next one is a data change.
+// The one on show stands where its furniture seats it. Everyone else spreads over the
+// play area — the floor that is not the nest's end of the room — as far from each
+// other, and from the one on show, as that floor allows.
 //
 // Pure geometry, here rather than in the panel, so the node suite can check it —
 // placement bugs are the kind you only see in a screenshot otherwise.
+//
+// Everything below takes the room's real width in base pixels. It used to assume the
+// narrowest the room ever is, 128, which on a 402pt phone (134) and every wider screen
+// made the nest look bigger than it is and squeezed the pets into the far corner.
 
-// Half a sprite off each wall, so nobody is clipped by one. This used to be a hand
-// tuned 6%, which at 134 base pixels hung four pixels of creature off the left edge.
-export const EDGE = ROOM.sprite / 2 / ROOM.base.w;
+// How far a pet's walk takes it from its spot: the walk sways it sideways by this share
+// of its own width, and back by most of that. The panel sets the sway from these; the
+// edges below allow for the furthest of it, so a pet at the wall is never walked into it
+// and cut off by the room's edge.
+export const WALK_SWAY = { min: 8, max: 16 };     // percent of the sprite's width
+const REACH = ROOM.sprite / 2 + Math.ceil((ROOM.sprite * WALK_SWAY.max) / 100);
 
-// A stretch of the room's width, as a share of it: something `w` base pixels across
-// standing at `at`. Worked out against ROOM.base.w, which is the narrowest the room
-// ever is — the scale steps up to 3 at a 384px screen, and 384/3 is 128.
-export const spanAt = (at, w) => [at - w / 2 / ROOM.base.w, at + w / 2 / ROOM.base.w];
-
-const SLIVER = 0.004;   // narrower than a base pixel: rounding, not floor
-
-// What is left of some spans once the blocks are taken out of them.
-export function clearOf(spans, blocks) {
-  let out = spans;
-  blocks.forEach(([b0, b1]) => {
-    out = out.flatMap(([a0, a1]) => {
-      if (b1 <= a0 || b0 >= a1) return [[a0, a1]];
-      const kept = [];
-      if (a0 < b0 - SLIVER) kept.push([a0, b0]);
-      if (b1 + SLIVER < a1) kept.push([b1, a1]);
-      return kept;
-    });
-  });
-  return out;
+// The play area, as shares of the room's width: from just past the nest to the far
+// wall. "Just past" lets a pet stand at the nest's edge, a few pixels in front of its
+// rim, rather than a whole sprite's width away from it.
+export function playArea(nest, roomW = ROOM.base.w) {
+  const wall = REACH / roomW;
+  const fromNest = nest ? nest.at + (nest.width / 2 + ROOM.sprite / 3) / roomW : 0;
+  return [Math.max(wall, fromNest), 1 - wall];
 }
 
-export const widthOf = (spans) => spans.reduce((n, [a, b]) => n + (b - a), 0);
-
-// Space enough for `count` pets to stand without being hidden behind one another:
-// not a whole sprite each, because they overlap by design and the one in front is
-// drawn in front, but enough of one to see.
-export const floorFor = (count) => (count * ROOM.sprite * 0.6) / ROOM.base.w;
-
-// The play area: the floor the pets who are not on show may use.
+// Where `count` pets stand in the play area [lo, hi]: as far apart as it allows.
 //
-// `hard` is furniture you cannot stand in, which a nest says with `solid`. That one
-// is absolute — the nest's end of the room is not the play area, and no amount of
-// crowding makes it one. Eggs live in the nest and pets live in front of the rest of
-// the room, and those are two different places.
+// With somebody on show at `fixed`, that one cannot move, so the question is how many
+// of the others go on each side of them. Every split is tried, and the one whose
+// closest pair is furthest apart wins — which is how one other pet ends up at the far
+// end of the floor rather than standing right beside the one on show, as it did when
+// placement spread them over whatever strips were left near it.
 //
-// `soft` is where the one on show is standing, and that does give way, because the
-// room is 128 base pixels across at its narrowest and the pets will not always fit
-// beside each other. They are asked to keep well clear of it, then merely clear of
-// it, then to share — whichever first leaves floor enough for the number of them.
-// Sharing a patch of floor reads as one pet in front of another, since they stand at
-// different depths and the nearer is drawn in front.
-export function freeFloor(hard = [], soft = [], count = 0) {
-  const play = clearOf([[EDGE, 1 - EDGE]], hard);
-  if (!play.length) return [[EDGE, 1 - EDGE]];
-  const need = floorFor(count);
-  for (let i = 0; i < 2; i += 1) {
-    const shrink = 1 - i * 0.5;
-    const spans = clearOf(play, soft.map(([a, b]) => {
-      const mid = (a + b) / 2;
-      const half = ((b - a) / 2) * shrink;
-      return [mid - half, mid + half];
-    }));
-    if (widthOf(spans) >= need) return spans;
+// Returned in ascending order.
+export function spreadOut(count, [lo, hi], fixed = null) {
+  if (count <= 0) return [];
+  if (fixed === null || fixed < lo || fixed > hi) {
+    if (count === 1) return [(lo + hi) / 2];
+    return Array.from({ length: count }, (unused, j) => lo + (j * (hi - lo)) / (count - 1));
   }
-  return play;
+  let best = null;
+  for (let left = 0; left <= count; left += 1) {
+    const right = count - left;
+    const dl = left ? (fixed - lo) / left : Infinity;
+    const dr = right ? (hi - fixed) / right : Infinity;
+    const gap = Math.min(dl, dr);
+    if (!best || gap > best.gap) best = { gap, left, right, dl, dr };
+  }
+  const xs = [];
+  for (let j = 0; j < best.left; j += 1) xs.push(lo + j * best.dl);
+  for (let j = 1; j <= best.right; j += 1) xs.push(fixed + j * best.dr);
+  return xs;
+}
+
+// Which depth each of those pets stands at: ROOM.lanes.back or .front, alternating
+// outward from the one on show, nearest first and starting at the back. Neighbours on
+// the floor are then never at the same depth, so where they do overlap one stands
+// clearly behind the other instead of the two merging into one shape.
+export function lanesFor(xs, fixed = null) {
+  const lane = new Array(xs.length);
+  const ids = xs.map((x, i) => i);
+  const alternate = (side) => side.forEach((i, k) => { lane[i] = k % 2 ? 'front' : 'back'; });
+  if (fixed === null) {
+    alternate([...ids].sort((a, b) => xs[a] - xs[b]));
+  } else {
+    alternate(ids.filter((i) => xs[i] < fixed).sort((a, b) => xs[b] - xs[a]));
+    alternate(ids.filter((i) => xs[i] >= fixed).sort((a, b) => xs[a] - xs[b]));
+  }
+  return lane;
 }
 
 // Where the eggs sit in a nest, for however many there are.
@@ -216,25 +224,6 @@ export function clutchSpots(item, n) {
   if (!rows.length || n <= 0) return [];
   const row = rows[Math.min(n, rows.length) - 1];
   return Array.from({ length: n }, (unused, i) => row[Math.min(i, row.length - 1)]);
-}
-
-// Lay the free spans end to end, place evenly along that strip, then map back to
-// where it lands in the room.
-//
-// Even rather than seeded: a hash put a cat eight pixels behind a fox, which at this
-// size is a cat you cannot see at all. Seeding is still what varies a pet's height
-// up the room, its gait and its blink — just not the one thing there is no room for.
-export function spreadAlong(spans, index, count) {
-  const total = spans.reduce((n, [a, b]) => n + (b - a), 0);
-  if (!spans.length || total <= 0) return 0.5;
-  const share = Math.min(1, Math.max(0, (index + 0.5) / Math.max(1, count)));
-  let want = total * share;
-  for (let i = 0; i < spans.length; i += 1) {
-    const [a, b] = spans[i];
-    if (want <= b - a) return a + want;
-    want -= b - a;
-  }
-  return spans[spans.length - 1][1];
 }
 
 export const itemById = (id) => ITEMS.find((it) => it.id === id) || null;

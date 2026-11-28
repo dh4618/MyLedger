@@ -1,10 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { useLang } from './i18n/LanguageProvider';
 import Pixel from './Pixel';
 import Pet from './Pet';
 import { spriteFor, contentBox, MYSTERY_EGG, PIXEL_STAR_SMALL } from './pixels';
-import { ROOM, LAYER, spanAt, freeFloor, spreadAlong, clutchSpots } from './items';
+import { ROOM, LAYER, WALK_SWAY, playArea, spreadOut, lanesFor, clutchSpots } from './items';
 import { roomScene } from './room';
 import { useTheme } from './ThemeProvider';
 import { stars, collection, activeEntry, progressOf, nextStage, stageOf, album, isPinned, residents, knownSpecies, FEED_COST } from './game';
@@ -31,31 +31,23 @@ const piece = ({ art, w, h, y }, at) => ({
   backgroundImage: `url(${art})`,
 });
 
-// Where the pets that are not the one on show stand: spread along whatever floor is
-// free, which freeFloor() in src/items.js works out from the furniture's own widths.
-// It used to be two hand-tuned percentage bands here, which had a cat standing in the
-// nest and would have been wrong the moment a nest of another size existed.
+// Where a tap lands: an invisible patch over the pixels a creature actually draws, in
+// shares of its 24x24 box.
 //
-// The y still varies by a few pixels, which gives a crowd some depth and is also what
-// decides who is in front — see the z-index below.
-const wanderSpot = (seed, index, count, spans, floorY) => ({
-  left: `${spreadAlong(spans, index, count) * 100}%`,
-  top: bpx(floorY - 3 + (seedAt(seed, 2) % 7)),
-});
-
-// A tap should land on the creature, not on the empty corners of its canvas. Every
-// sprite is drawn on a 24x24 box with a margin, and in the nest those boxes overlap
-// almost completely: three eggs sit within 14 base pixels of each other, so the one
-// drawn in front would swallow every tap meant for the two behind it.
+// A tap should land on the creature, not on the empty corners of its canvas — in the
+// nest three eggs' boxes overlap almost completely, so the one in front would swallow
+// every tap meant for the two behind. This used to be done by clipping the whole pet
+// to its drawn pixels, which worked until the pet walked: the clip stayed where the pet
+// had been and sliced it in half as it moved. The patch rides inside the element that
+// walks, and nothing is clipped at all.
 //
-// clip-path takes pointer events with it, which is the whole trick. Sideways only —
-// the top is pulled well outside the box so the heart, which floats above the head,
-// is neither clipped nor made untappable, and the bottom is left alone.
-const hitBox = (sprite) => {
-  const box = contentBox(sprite.rows, sprite.w, sprite.h);
-  const left = (box.x / sprite.w) * 100;
-  const right = ((sprite.w - box.x - box.w) / sprite.w) * 100;
-  return `inset(-100% ${right}% 0% ${left}%)`;
+// The still frame's pixels, not every frame's: an egg's wobble frames are the egg moved
+// a pixel each way, and covering those too widened the front egg's patch just enough to
+// take the taps meant for the one behind it.
+const hitArea = (sprite) => {
+  const b = contentBox(sprite.rows, sprite.w, sprite.h);
+  const pc = (n, of) => `${(n / of) * 100}%`;
+  return { left: pc(b.x, sprite.w), top: pc(b.y, sprite.h), width: pc(b.w, sprite.w), height: pc(b.h, sprite.h) };
 };
 
 // Where completed tasks turn into something. Tasks earn stars, stars buy an egg, the
@@ -69,7 +61,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
   const active = activeEntry(game);
   const rows = useMemo(() => collection(game), [game]);
   const pictures = album(game);
-  const living = residents(game);
+  const living = useMemo(() => residents(game), [game]);
 
   // What the room looks like: the furniture in each slot, every accessory you own,
   // and where a pet stands on each. One call, because none of it is this file's
@@ -92,20 +84,46 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
   );
   const spots = clutchSpots(scene.nest && scene.nest.item, clutch.length);
 
+  // How wide the room really is, in base pixels. It is as wide as the screen, so 134
+  // on a 402pt phone and 187 on a 375pt one at x2 — and the floor maths needs the real
+  // number: worked out against the narrowest the room can be, the nest took up more of
+  // the floor than it does and the pets were squeezed into the far corner.
+  const roomRef = useRef(null);
+  const [roomW, setRoomW] = useState(ROOM.base.w);
+  useLayoutEffect(() => {
+    const el = roomRef.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const scale = parseFloat(getComputedStyle(el).getPropertyValue('--s')) || 1;
+      const w = el.clientWidth / scale;
+      if (w > 0) setRoomW((prev) => (Math.abs(prev - w) < 0.5 ? prev : w));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, []);
+
   // Everything hatched is in the play area, which is the floor that is not the
   // nest's end of the room. The one on show stands on the carpet and stays put,
-  // since a pet that wandered off would leave its shadow behind.
+  // since a pet that wandered off would leave its shadow behind. The rest stand as far
+  // apart as the floor allows, at alternating depths — see spreadOut and lanesFor.
+  //
+  // Who gets which spot goes by id, like the clutch, so feeding one does not send the
+  // others shuffling across the room.
   const walkers = useMemo(() => living.filter((w) => w.stage !== 'egg'), [living]);
   const onCarpet = walkers.some((w) => w.isActive);
-  const others = walkers.filter((w) => !w.isActive).map((w) => w.id);
-  const spans = useMemo(() => {
-    const solid = [scene.nest, scene.carpet]
-      .filter((f) => f && f.solid)
-      .map((f) => spanAt(f.at, f.width + ROOM.sprite));
-    const seat = onCarpet ? scene.carpet : null;
-    return freeFloor(solid, seat ? [spanAt(seat.at, ROOM.sprite * 2)] : [], others.length);
-  }, [scene, onCarpet, others.length]);
-  const floorY = (scene.carpet && scene.carpet.seatY) || ROOM.floorTopY;
+  const others = useMemo(
+    () => walkers.filter((w) => !w.isActive).map((w) => w.id).sort(),
+    [walkers],
+  );
+  const floor = useMemo(() => {
+    const fixed = onCarpet && scene.carpet ? scene.carpet.at : null;
+    const xs = spreadOut(others.length, playArea(scene.nest, roomW), fixed);
+    const lanes = lanesFor(xs, fixed);
+    return new Map(others.map((id, i) => [id, { x: xs[i], top: ROOM.lanes[lanes[i]] }]));
+  }, [others, onCarpet, scene, roomW]);
 
   // Petting. `pets` only counts taps, so that remounting the heart with it as a key
   // restarts the rise when you tap the same pet again mid-reaction.
@@ -172,6 +190,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
           so a cushion, a second nest or a bought wallpaper is an entry in
           src/items.js and no change here at all. */}
       <div
+        ref={roomRef}
         className="dt-room"
         data-tile={scene.tileName}
         style={{
@@ -205,7 +224,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
           />
         )}
 
-        {living.map((who, i) => {
+        {living.map((who) => {
           const sprite = spriteFor(who.species, who.stage);
           const isEgg = who.stage === 'egg';
           const name = creatureName(who.species);
@@ -218,6 +237,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
           const seat = clutch.indexOf(who);
           const [dx, dy] = seat >= 0 ? (spots[seat] || [0, 0]) : [0, 0];
           const home = isEgg ? scene.nest : scene.carpet;
+          const onFloor = floor.get(who.id);
           const spot = isEgg && scene.nest
             ? {
               left: `${scene.nest.at * 100}%`,
@@ -226,7 +246,10 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
             }
             : who.isActive && home
               ? { ...across(home.at), top: bpx(home.seatY) }
-              : { ...wanderSpot(who.seed, others.indexOf(who.id), others.length, spans, floorY), transform: 'translateX(-50%)' };
+              : onFloor
+                ? { ...across(onFloor.x), top: bpx(onFloor.top) }
+                : { ...across(0.5), top: bpx(ROOM.lanes.front) };
+          const top = isEgg ? null : who.isActive && home ? home.seatY : (onFloor ? onFloor.top : ROOM.lanes.front);
           // Painter's order: whoever stands further down the room is nearer, so they
           // overlap the ones behind, and two pets sharing a patch of floor read as one
           // in front of the other rather than as a drawing order nobody chose.
@@ -237,9 +260,12 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
           // is ordered back to front, so the one nestled in front overlaps the two
           // behind it. Both depths are named in items.js, with room left above each
           // for exactly these two nudges.
+          //
+          // On the floor, depth is simply how far down the room a pet stands: its row,
+          // or the carpet's seat for the one on show.
           const depth = isEgg
             ? LAYER.nested + Math.max(0, seat)
-            : LAYER.pets + (who.isActive ? 3 : seedAt(who.seed, 2) % 7);
+            : LAYER.pets + Math.max(0, top - ROOM.lanes.back);
           return (
             <button
               key={who.id}
@@ -253,16 +279,12 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
               style={{
                 ...spot,
                 zIndex: depth,
-                /* Tapping lands on the creature rather than on the empty corners of
-                   its canvas. Three eggs in a nest overlap — the opening is 22 base
-                   pixels and an egg is 12 — so without this the one in front would
-                   take every tap, since its 24-wide box covers the other two whole.
-                   Clipped sideways only, and well above, so the heart still shows. */
-                clipPath: hitBox(sprite),
-                /* Tenths of a second, not whole ones, for the same reason the blink
-                   uses them: nine possible walk lengths and eleven possible offsets
-                   had two of three pets pacing in step on the first try. */
-                '--drift': `${18 + (seedAt(who.seed, 5) % 20)}%`,
+                /* A gentle sway rather than a stroll: far enough to read as alive,
+                   short enough that a pet does not walk into its neighbour or off the
+                   edge of the room. The edges in items.js allow for the most of it.
+                   Tenths of a second for the timing, for the same reason the blink
+                   uses them: whole seconds had two of three pets pacing in step. */
+                '--drift': `${WALK_SWAY.min + (seedAt(who.seed, 5) % (WALK_SWAY.max - WALK_SWAY.min + 1))}%`,
                 '--walk-dur': `${7 + (seedAt(who.seed, 3) % 81) / 10}s`,
                 '--walk-delay': `-${(seedAt(who.seed, 4) % 150) / 10}s`,
               }}
@@ -285,6 +307,9 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
                   pets={pets}
                   label={name}
                 />
+                {/* What a tap lands on — see hitArea. Inside the element that walks, so
+                    it walks too; the rest of the button lets taps through. */}
+                <span className="dt-resident-hit" style={hitArea(sprite)} aria-hidden="true" />
               </div>
             </button>
           );

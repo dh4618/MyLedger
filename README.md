@@ -445,26 +445,35 @@ rim is 22 base pixels across and an egg is 12, so two just fit and three cannot.
 by **id**, not by progress: the collection sorts by how grown things are, and a clutch that
 reshuffled itself every time you fed one of them would be a strange thing to watch.
 
-**Everything hatched is in the play area**, which is the floor that is not the nest's end
-of the room. The one on show stands on the carpet and stays put, since a pet that wandered
-off would leave its shadow behind. The rest mill about on whatever floor is left, spread
-evenly along it. Evenly, not by hash: a seeded x put a cat eight pixels behind a fox, which
-at this size is a cat you cannot see at all.
+**Everything hatched is in the play area**, which is the floor from just past the nest to
+the far wall. The one on show stands on the carpet and stays put, since a pet that
+wandered off would leave its shadow behind. The rest stand **as far apart as the floor
+allows**: with the one on show fixed in place, every way of splitting the others between
+its two sides is tried, and the one whose closest pair is furthest apart wins
+(`spreadOut` in `items.js`). So one other pet goes to the far end of the floor from the one
+on show, not beside it. Evenly, not by hash: a seeded x once put a cat eight pixels behind
+a fox, which at this size is a cat you cannot see at all.
 
-What floor is left is **worked out, not tuned**. A nest is `solid`, and that one is
-absolute — no amount of crowding makes the nest's end of the room into play area. The spot
-the one on show is standing on *does* give way, by degrees, because the room is 128 base
-pixels across at its narrowest and the pets will not always fit beside each other: keep
-well clear of it, then merely clear, then share. Sharing reads as one pet in front of
-another, since they stand at different depths. Two hand-tuned percentage bands used to say
-all this, and they had a cat standing in the nest.
+They stand at **two depths**, `ROOM.lanes.back` and `.front`, alternating outward from the
+one on show and starting at the back (`lanesFor`). Neighbours are then never at the same
+depth, so where a crowded room does make them overlap, one is clearly behind the other
+rather than the two merging into one shape. Whoever stands lower is drawn in front.
+
+The floor maths takes the room's **real width**, measured: it is as wide as the screen —
+134 base pixels on a 402pt phone, 187 on a 375pt one at x2 — and worked out against the
+narrowest it can be (128), the nest took up more floor than it does and everyone was
+squeezed into the far corner. The edges allow for the walk as well as the sprite, so a pet
+at the wall is never walked into it and cut off; the walk itself is a gentle sway
+(`WALK_SWAY`), short enough not to carry a pet into its neighbour.
 
 **A tap lands on the creature, not on its canvas.** Every sprite is drawn on a 24×24 box
 with a margin, and in the nest those boxes overlap almost completely — three eggs sit
 within 14 base pixels of each other, so the one in front would swallow every tap meant for
-the two behind it. Each resident is clipped sideways to its own drawn pixels with
-`clip-path`, which takes pointer events with it. The clip is pulled well above the box so
-the heart, which floats over the head, is neither clipped nor made untappable.
+the two behind it. So the button itself lets taps through, and an invisible patch over the
+pixels the creature draws takes them, inside the element that walks so that it walks too.
+This was a `clip-path` on the button, which worked until a pet walked: the clip stayed
+where the pet had been and sliced a side off it as it moved. Nothing in the room is
+clipped now, and a test holds every sprite inside the room through every part of its walk.
 
 > One thing worth knowing: there is no spot on this floor a decoration is always visible
 > in. The gap between the nest and the rug looks like one and is in fact where the pets
