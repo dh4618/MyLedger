@@ -17,9 +17,11 @@
 //   npm i -D playwright && npx playwright install chromium
 
 import { chromium } from 'playwright';
-import { createServer } from 'vite';
+import { createServer, build, preview } from 'vite';
 import { fileURLToPath } from 'url';
-import { dirname, resolve } from 'path';
+import { dirname, resolve, join } from 'path';
+import { tmpdir } from 'os';
+import { rmSync } from 'fs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 // The signed-in account. Exported because the write-ahead mirror is keyed to it, and a
@@ -35,21 +37,50 @@ process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'mock-anon-key';
 const AUTH_STORAGE_KEY = 'sb-mock-auth-token';
 
 let server = null;
+let builtTo = null;
 // The app's address, once the server is up. A live binding: suites that import it read
 // the current value at the time they use it.
 export let BASE = null;
 
+// Which app the suites run against: the dev server, or the production build.
+//
+// The dev server by default, because it is the quick one. But it neither bundles nor
+// minifies, so it says nothing about what is actually shipped — and a change to the
+// bundler or the CSS minifier touches *only* what is shipped. TEST_BUILD=1 (which
+// `npm run test:browser:build` sets) builds the app with the mock credentials into a
+// temporary directory and serves that instead, so the same checks run against the
+// artefact a deploy would serve.
+const AGAINST_BUILD = !!process.env.TEST_BUILD;
+const port = () => 5300 + Math.floor(Math.random() * 600);
+
 // Started on first use and shared by every launch in the run. Idempotent.
 export async function serve() {
   if (server) return BASE;
-  server = await createServer({
-    root: ROOT,
-    logLevel: 'error',
-    server: { port: 5300 + Math.floor(Math.random() * 600), strictPort: false, host: '127.0.0.1' },
-  });
-  await server.listen();
+  if (AGAINST_BUILD) {
+    builtTo = join(tmpdir(), `ledger-test-build-${process.pid}`);
+    await build({ root: ROOT, logLevel: 'error', build: { outDir: builtTo, emptyOutDir: true } });
+    server = await preview({
+      root: ROOT,
+      logLevel: 'error',
+      build: { outDir: builtTo },
+      preview: { port: port(), strictPort: false, host: '127.0.0.1' },
+    });
+  } else {
+    server = await createServer({
+      root: ROOT,
+      logLevel: 'error',
+      server: { port: port(), strictPort: false, host: '127.0.0.1' },
+    });
+    await server.listen();
+  }
   BASE = `http://127.0.0.1:${server.httpServer.address().port}`;
   return BASE;
+}
+
+// Shuts the server down and clears away a build made for the run.
+async function stop() {
+  if (server) { await server.close().catch(() => {}); server = null; }
+  if (builtTo) { try { rmSync(builtTo, { recursive: true, force: true }); } catch (e) { /* tmp is tmp */ } builtTo = null; }
 }
 
 // A browser of the run's own. Where Playwright's default Chromium is not the one to
@@ -158,7 +189,7 @@ export async function report() {
   const bad = results.filter((r) => !r.ok);
   console.log(`\n${results.length - bad.length}/${results.length} passed`);
   if (bad.length) process.exitCode = 1;
-  if (server) { await server.close(); server = null; }
+  await stop();
 }
 
 // For a suite that dies part-way: say what it got through, close the server, and exit.
@@ -170,6 +201,6 @@ export async function abort(e) {
   console.error(e);
   const bad = results.filter((r) => !r.ok);
   console.log(`\n${results.length - bad.length}/${results.length} passed before it stopped`);
-  if (server) { await server.close().catch(() => {}); server = null; }
+  await stop();
   process.exit(1);
 }

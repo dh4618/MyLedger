@@ -14,6 +14,9 @@ built for the iPhone Home Screen — see the sections below.
 ## Setup
 
 ### 1. Install
+
+Needs Node 20.19 or later (or 22.12 or later), which is what Vite 8 requires.
+
 ```bash
 npm install
 ```
@@ -51,14 +54,15 @@ npm run dev
 ### Tests
 
 ```bash
-npm test                 # the rules: the hatchery, the room's catalogue, the sprites
-npm run test:browser     # the app itself, in a real browser
+npm test                       # the rules: the hatchery, the room, the sprites, schedules
+npm run test:browser           # the app itself, in a real browser, on the dev server
+npm run test:browser:build     # the same, against a production build
 npm run test:browser -- room   # only the browser suites whose name contains "room"
 ```
 
 `npm test` is plain Node with no dependencies, and runs in a couple of seconds. It covers
-everything in `src/game.js`, `src/items.js` and `src/pixels.js` — the parts with no React
-in them, which is where most of the rules live.
+`src/game.js`, `src/items.js`, `src/pixels.js`, `src/schedule.js` and `src/seeds.js` —
+the parts with no React in them, which is where most of the rules live.
 
 `npm run test:browser` drives the real app in Chromium: the day page, the hatchery, the
 room, the store, the star flight, every theme, both languages, and whether what you have
@@ -73,6 +77,12 @@ It needs nothing else. Each suite starts its own dev server and answers the app'
 Supabase traffic from an in-memory table, with mock credentials passed through the
 environment — which Vite ranks above any `.env` on disk, so a test run can never reach a
 real project even on a machine that has one configured.
+
+`npm run test:browser:build` runs the same suites against a production build instead,
+made with those mock credentials into a temporary directory. The dev server neither
+bundles nor minifies, so it says nothing about what a deploy actually serves — and a
+change to the bundler or the minifier touches *only* that. **Run this one after any
+change to Vite, its plugins or `vite.config.js`.**
 
 ### 5. Set a password (first run only)
 
@@ -129,6 +139,16 @@ Then either:
 - **Vercel** — push to GitHub, import the repo at vercel.com, add the two `VITE_…` env vars
   in the project settings. Every `git push` redeploys automatically.
 - **Netlify** — same flow; build command `npm run build`, publish directory `dist`.
+
+The build needs Node 20.19+ or 22.12+ on the host too. Vercel's current default meets that;
+an older project pinned to Node 18 in its settings would not, and would fail to build.
+
+**Which browsers it runs in:** Safari and iOS 16.2 or later, Chrome and Edge 111 or later,
+Firefox 113 or later — every iPhone from the 8 onward. That floor is set by the app, not by
+the build tool: the stylesheet mixes its soft colours with `color-mix()` over CSS
+variables, which nothing can translate for an older browser, and `vite.config.js` targets
+exactly those versions so the rest of the build never asks for more. Change it there, on
+purpose, if that ever needs to move.
 
 Add your deployed URL to **Supabase → Authentication → URL Configuration → Redirect URLs**,
 otherwise the emailed link will bounce back to localhost. (Password sign-in doesn't depend on

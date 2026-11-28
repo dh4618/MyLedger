@@ -6,6 +6,7 @@
 //   npm test                        every rules suite in test/
 //   npm run test:browser            every browser suite in test/browser/
 //   npm run test:browser -- room    just the ones whose name contains "room"
+//   npm run test:browser:build      every browser suite, against a production build
 
 import { spawn } from 'child_process';
 import { readdirSync } from 'fs';
@@ -14,7 +15,12 @@ import { dirname, join } from 'path';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const here = join(root, process.argv[2] || '.');
-const only = process.argv[3];
+const rest = process.argv.slice(3);
+// --build runs the browser suites against a production build rather than the dev
+// server (see harness.mjs). Passed down as an environment variable, which works the
+// same on every shell — `VAR=1 cmd` in a package script does not on Windows.
+const againstBuild = rest.includes('--build');
+const only = rest.find((a) => a !== '--build');
 const suites = readdirSync(here)
   .filter((f) => f.endsWith('.test.mjs'))
   .filter((f) => !only || f.includes(only))
@@ -25,7 +31,8 @@ const tally = [];
 for (const suite of suites) {
   process.stdout.write(`\n── ${suite}\n`);
   const code = await new Promise((done) => {
-    const child = spawn(process.execPath, [join(here, suite)], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const env = againstBuild ? { ...process.env, TEST_BUILD: '1' } : process.env;
+    const child = spawn(process.execPath, [join(here, suite)], { stdio: ['ignore', 'pipe', 'inherit'], env });
     let out = '';
     child.stdout.on('data', (chunk) => {
       out += chunk;

@@ -43,10 +43,17 @@ export const ROOM_ART = { nestBack, nestFront, carpet, shadow, cushion };
 
 const FALLBACK_TILE = tileRosePineDawn;
 
+// Which picture papers the wall, by name. The name rides along with the picture
+// because the picture alone cannot say: in a build every one of these is inlined as an
+// anonymous data URI, and a room of ten of them is unreadable in a debugger.
+const tileNameFor = (item, themeId) => {
+  if (!item) return 'rose-pine-dawn';
+  if (item.themed) return ROOM_TILES[themeId] ? themeId : 'rose-pine-dawn';
+  return ROOM_ART[item.art] ? item.art : 'rose-pine-dawn';
+};
 const tileFor = (item, themeId) => {
-  if (!item) return FALLBACK_TILE;
-  if (item.themed) return ROOM_TILES[themeId] || FALLBACK_TILE;
-  return ROOM_ART[item.art] || FALLBACK_TILE;
+  const name = tileNameFor(item, themeId);
+  return ROOM_TILES[name] || ROOM_ART[name] || FALLBACK_TILE;
 };
 
 // An item's layers, with the art resolved and the item's own position filled in. A
@@ -55,6 +62,8 @@ const piecesOf = (item) =>
   !item || !item.pieces ? [] : item.pieces.map((p, i) => ({
     key: `${item.id}-${i}`,
     art: ROOM_ART[p.art],
+    // The catalogue's name for the picture, for the markup: see tileNameFor.
+    name: p.art,
     w: p.w,
     h: p.h,
     y: p.y,
@@ -80,6 +89,7 @@ export function roomScene(game, themeId) {
   const carpetItem = itemById(chosen.carpet);
   return {
     tile: tileFor(itemById(chosen.wallpaper), themeId),
+    tileName: tileNameFor(itemById(chosen.wallpaper), themeId),
     // Sorted so the DOM reads back to front as well, which the z-indexes already
     // guarantee but a person reading the elements in a debugger does not.
     pieces: furniture.flatMap(piecesOf).sort((a, b) => a.layer - b.layer),
@@ -95,7 +105,9 @@ export function roomScene(game, themeId) {
         seatY: carpetItem.seat.y,
         width: carpetItem.pieces[0].w,
         solid: !!carpetItem.solid,
-        shadow: carpetItem.shadow ? { ...carpetItem.shadow, art: ROOM_ART[carpetItem.shadow.art] } : null,
+        shadow: carpetItem.shadow
+          ? { ...carpetItem.shadow, art: ROOM_ART[carpetItem.shadow.art], name: carpetItem.shadow.art }
+          : null,
       }
       : null,
   };

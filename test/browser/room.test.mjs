@@ -57,20 +57,19 @@ const layout = (page) => page.locator('.dt-room').evaluate((room) => {
     };
   };
   const style = getComputedStyle(room);
-  // Pieces are named by their art rather than found by position in the DOM. They used
-  // to be a hand-written list in a fixed order; now they come from the catalogue, so
-  // "the nest's back half" is a file name and not an index that shifts the moment
-  // something else is in the room.
-  const named = (bg) => (String(bg).match(/\/([^/"')]+)\.png/) || [, ''])[1];
+  // Pieces are named by their art rather than found by position in the DOM, and the
+  // name is the catalogue's own (`nestBack`, `carpet`), read from the markup. It used to
+  // be dug out of the picture's file name, which only exists on the dev server: a
+  // build inlines every one of these as a data URI with no name in it at all.
   const pieces = [...room.querySelectorAll('.dt-room-piece')].map((el) => ({
-    art: named(getComputedStyle(el).backgroundImage),
+    art: el.dataset.art || '',
     z: Number(getComputedStyle(el).zIndex),
     ...rel(el),
   }));
   return {
     room: { w: Math.round(base.width), h: Math.round(base.height) },
     scale: Number(style.getPropertyValue('--s')),
-    tile: named(style.backgroundImage),
+    tile: room.dataset.tile || '',
     tileSize: style.backgroundSize,
     repeat: style.backgroundRepeat,
     pieces,
@@ -99,7 +98,7 @@ async function run() {
     check('it runs the full width of the screen', L.room.w === 402, JSON.stringify(L.room));
     check('the wallpaper tiles rather than stretching', /repeat-x/.test(L.repeat), L.repeat);
     check('one tile wide, full height', L.tileSize === `${32 * L.scale}px 100%`, L.tileSize);
-    check('the wallpaper is the default wall', L.tile === 'room-tile-rose-pine-dawn', L.tile);
+    check('the wallpaper is the default wall', L.tile === 'rose-pine-dawn', L.tile);
 
     // Each piece is drawn where the catalogue says, at the size the catalogue says.
     // The numbers come from items.js rather than from here, so the one place a piece
@@ -107,7 +106,7 @@ async function run() {
     const at = (name) => L.pieces.find((p) => p.art === name);
     const ITEM = (id) => itemById(id);
     const drawn = [
-      ['nest-back', ITEM('nest-woven'), ITEM('nest-woven').pieces[0]],
+      ['nestBack', ITEM('nest-woven'), ITEM('nest-woven').pieces[0]],
       ['carpet', ITEM('carpet-round'), ITEM('carpet-round').pieces[0]],
     ];
     drawn.forEach(([name, item, spec]) => {
@@ -133,10 +132,10 @@ async function run() {
 
     // The one on show here is an egg, so it is in the nest, the nest's front rim is
     // drawn over it, and nothing is on the carpet.
-    check('an egg on show puts the front rim up', !!at('nest-front'), JSON.stringify(L.pieces.map((p) => p.art)));
+    check('an egg on show puts the front rim up', !!at('nestFront'), JSON.stringify(L.pieces.map((p) => p.art)));
     check('and leaves the carpet empty, so no shadow', !at('shadow'), JSON.stringify(L.pieces.map((p) => p.art)));
     const egg = L.pets.find((p) => p.shown);
-    const nest = at('nest-back');
+    const nest = at('nestBack');
     check('the egg is centred on the nest', Math.abs(egg.cx - nest.cx) < 2, JSON.stringify([egg.cx, nest.cx]));
     check('and sits inside it, not on top of it', egg.bottom > nest.top && egg.bottom < nest.bottom + 2,
       JSON.stringify([egg, nest]));
@@ -146,12 +145,12 @@ async function run() {
       egg: Number(getComputedStyle(r.querySelector('.dt-resident.active')).zIndex),
       others: [...r.querySelectorAll('.dt-resident:not(.active)')].map((e) => Number(getComputedStyle(e).zIndex)),
     }));
-    check('the rim is drawn over the egg', at('nest-front').z > order.egg,
-      JSON.stringify([at('nest-front').z, order.egg]));
+    check('the rim is drawn over the egg', at('nestFront').z > order.egg,
+      JSON.stringify([at('nestFront').z, order.egg]));
     check('but not over anyone standing in front of the nest',
-      order.others.every((z) => z > at('nest-front').z), JSON.stringify(order));
-    check('and the back of the nest is behind the egg', at('nest-back').z < order.egg,
-      JSON.stringify([at('nest-back').z, order.egg]));
+      order.others.every((z) => z > at('nestFront').z), JSON.stringify(order));
+    check('and the back of the nest is behind the egg', at('nestBack').z < order.egg,
+      JSON.stringify([at('nestBack').z, order.egg]));
 
     check('no errors', errors.length === 0, errors.join(' | '));
     await browser.close();
@@ -204,11 +203,11 @@ async function run() {
     check('and a shadow under it', !!shadow && Math.abs(shadow.cx - carpet.cx) < 2, JSON.stringify(shadow));
     // The egg in this save is not the one on show, and it is in the nest all the
     // same: an egg's place is the nest, not a reward for being selected.
-    const nest = L.pieces.find((p) => p.art === 'nest-back');
+    const nest = L.pieces.find((p) => p.art === 'nestBack');
     const egg = L.pets.find((p) => /Egg/.test(p.title));
     check('the egg is in the nest even though a creature is on show',
       !!egg && Math.abs(egg.cx - nest.cx) < 3, JSON.stringify([egg && egg.cx, nest.cx]));
-    check('so the front rim is up', !!L.pieces.find((p) => p.art === 'nest-front'),
+    check('so the front rim is up', !!L.pieces.find((p) => p.art === 'nestFront'),
       JSON.stringify(L.pieces.map((p) => p.art)));
     check('the one on show does not wander off its carpet', !pet.walks, JSON.stringify(pet));
     check('no errors', errors.length === 0, errors.join(' | '));
@@ -315,8 +314,8 @@ async function run() {
       });
       await openPet(page);
       const L = await layout(page);
-      const nest = L.pieces.find((p) => p.art === 'nest-back');
-      const rim = L.pieces.find((p) => p.art === 'nest-front');
+      const nest = L.pieces.find((p) => p.art === 'nestBack');
+      const rim = L.pieces.find((p) => p.art === 'nestFront');
       const eggs = L.pets;
 
       check(`${n}: all ${n} eggs are in the room`, eggs.length === n, String(eggs.length));
@@ -929,7 +928,7 @@ async function run() {
     await p.waitForSelector(".dt-room");
     const L = await layout(p);
     check('reduced motion: both pets are still shown', L.pets.length === 2, String(L.pets.length));
-    check('reduced motion: the room is still drawn', L.pieces.length >= 2 && /^room-tile-/.test(L.tile),
+    check('reduced motion: the room is still drawn', L.pieces.length >= 2 && !!L.tile,
       JSON.stringify([L.pieces.map((p) => p.art), L.tile]));
     check('reduced motion: everyone is still standing on the floor',
       L.pets.every((x) => x.bottom > 46 * L.scale), JSON.stringify(L.pets.map((x) => x.bottom)));

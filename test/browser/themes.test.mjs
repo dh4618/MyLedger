@@ -66,7 +66,10 @@ async function run() {
     check('a saved theme is restored from the account', await themeOf(page) === 'swiss', await themeOf(page));
     check('Swiss swaps the display font to a grotesque',
       /Inter/.test(await tok(page, '--font-display')), await tok(page, '--font-display'));
-    check('Swiss tightens display tracking', await tok(page, '--display-tracking') === '-0.02em');
+    // By value, not by spelling: a custom property comes back exactly as written, and a
+    // build is entitled to write -0.02em as -.02em.
+    const tracking = (await tok(page, '--display-tracking')).trim();
+    check('Swiss tightens display tracking', parseFloat(tracking) === -0.02 && /em$/.test(tracking), tracking);
     await page.reload();
     await page.waitForSelector('.dt-app');
     check('and survives a reload', await themeOf(page) === 'swiss', await themeOf(page));

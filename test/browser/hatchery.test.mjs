@@ -784,7 +784,7 @@ async function run() {
   await openHatchery(page);
   check('and it is in the room straight away',
     await page.locator('.dt-room-piece').evaluateAll((els) =>
-      els.some((e) => /cushion/.test(getComputedStyle(e).backgroundImage))));
+      els.some((e) => e.dataset.art === 'cushion')));
   await page.waitForTimeout(900);
   const saved = JSON.parse(kv.game || '{}');
   check('the purchase is written down', (saved.owned || []).includes(cushion.id), JSON.stringify(saved.owned));

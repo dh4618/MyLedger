@@ -173,6 +173,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
           src/items.js and no change here at all. */}
       <div
         className="dt-room"
+        data-tile={scene.tileName}
         style={{
           '--tile': `url(${scene.tile})`,
           '--tile-w': bpx(ROOM.tileWidth),
@@ -187,6 +188,10 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
           <div
             key={p.key}
             className="dt-room-piece"
+            /* What it is, in the catalogue's words. In a build the picture is an
+               inlined data URI with no name in it, so this is the only way to tell
+               the nest from the carpet without decoding PNGs. */
+            data-art={p.name}
             style={{ ...piece(p, p.at), zIndex: p.layer }}
             aria-hidden="true"
           />
@@ -194,6 +199,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
         {onCarpet && scene.carpet && scene.carpet.shadow && (
           <div
             className="dt-room-piece"
+            data-art={scene.carpet.shadow.name}
             style={{ ...piece(scene.carpet.shadow, scene.carpet.at), zIndex: LAYER.floor }}
             aria-hidden="true"
           />
