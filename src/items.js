@@ -31,11 +31,11 @@ export const ROOM = {
 // Pets get `pets` plus a seeded nudge, so a crowd overlaps by how far down the room
 // each one stands. The gap above `pets` is room for that.
 export const LAYER = {
-  floor: 1,          // a rug, a cushion: flat on the floor, everything stands on it
+  floor: 1,          // a rug, a cushion: flat on the floor, everything walks over it
   furnitureBack: 2,  // the outside of a thing you can sit in
-  nested: 3,         // and whatever is sitting in it
-  furnitureFront: 4, // ...and its near rim, drawn over what it holds
-  pets: 5,
+  nested: 3,         // and whatever is sitting in it, plus one per egg: see `clutch`
+  furnitureFront: 7, // ...and its near rim, drawn over everything it holds
+  pets: 8,
 };
 
 // A slot holds exactly one item, and every slot has a free default, so an untouched
@@ -80,7 +80,20 @@ export const ITEMS = [
       { art: 'nestFront', w: 38, h: 15, y: 51, layer: LAYER.furnitureFront, overNested: true },
     ],
     seat: { y: 37 },
-    // You cannot stand in a nest, so the others keep off it rather than walking
+    // Every egg you have is in the nest — that is what a nest is for — so this has to
+    // say where they go for every number of them the game can produce, which is
+    // MAX_EGGS. Offsets in base pixels from the nest's centre and the seat line.
+    //
+    // They overlap, and they have to: the opening in the near rim is 22 base pixels
+    // across and an egg is 12, so two just fit and three cannot. Listed back to
+    // front, which is also the order they are drawn in, so a clutch reads as eggs
+    // nestled together rather than as three cut-outs in a row.
+    clutch: [
+      [[0, 0]],
+      [[-6, 1], [6, 1]],
+      [[-7, 0], [7, 0], [0, 3]],
+    ],
+    // You cannot stand in a nest, so the pets keep off it rather than walking
     // through. A carpet says nothing, and they walk over that.
     solid: true,
   },
@@ -102,19 +115,21 @@ export const ITEMS = [
     // furniture should actually cost is a decision for when there is a catalogue
     // of it rather than one worked example.
     price: 3,
-    // The corner beside the nest, which is the one patch of this room's floor a pet
-    // can never stand on — the nest is solid, so freeFloor() below keeps everyone a
-    // sprite's width clear of it, and that pushes them past the corner entirely.
+    // Against the back wall of the play area, where the floor meets the paper. A pet
+    // standing in front of it covers part of it, and that is right: it is furniture
+    // at the back of a room, not a thing that has to be kept in view. Being on the
+    // floor layer is what puts every pet in front of it.
     //
-    // It is worth knowing *why* this is so exact. The room is 128 base pixels across
-    // at its narrowest (the scale steps up to 3 at a 384px screen, and 384/3 is 128),
-    // and a nest, a rug and three pets want 158 of them. There is no roomy spot. The
-    // gap between the nest and the rug looks like one and is in fact where the pets
-    // stand, because it is where the free floor begins. So a fixed-spot decoration
-    // either lives here, or goes on the wall where nothing can cover it — which the
-    // catalogue would take as a piece with a y above ROOM.floorTopY.
-    at: 0.047,
-    pieces: [{ art: 'cushion', w: 12, h: 8, y: 58, layer: LAYER.floor }],
+    // Its bottom edge is a row above the rug's far edge, so the two read as objects
+    // on the same floor at different depths rather than as one on top of the other.
+    // At the near end of the play area, where a pet is least often standing: with
+    // the one on show on the rug, the others spread from here rightwards. It is
+    // still sometimes behind one of them, and that is the deal — a floor decoration
+    // in a room 128 base pixels across cannot be both in the room and always in
+    // view. The wall is the spot nothing can cover, and the catalogue would take one
+    // today: a piece with a y above ROOM.floorTopY.
+    at: 0.52,
+    pieces: [{ art: 'cushion', w: 16, h: 9, y: 46, layer: LAYER.floor }],
   },
 ];
 
@@ -161,33 +176,46 @@ export const widthOf = (spans) => spans.reduce((n, [a, b]) => n + (b - a), 0);
 // drawn in front, but enough of one to see.
 export const floorFor = (count) => (count * ROOM.sprite * 0.6) / ROOM.base.w;
 
-// The floor the pets who are not on show may use.
+// The play area: the floor the pets who are not on show may use.
 //
-// `hard` is furniture you cannot stand in — a nest says so with `solid`. `soft` is
-// where the one on show is standing. Neither is absolute, because the room is 128
-// base pixels across at its narrowest and a nest, a rug and four pets want far more
-// than that, so something has to give. What gives, and in what order, is the whole
-// of this function:
+// `hard` is furniture you cannot stand in, which a nest says with `solid`. That one
+// is absolute — the nest's end of the room is not the play area, and no amount of
+// crowding makes it one. Eggs live in the nest and pets live in front of the rest of
+// the room, and those are two different places.
 //
-//   1. keep off the furniture and well clear of the one on show;
-//   2. keep off the furniture and merely clear of it;
-//   3. let the furniture go.
-//
-// The first of those with floor enough for the number of pets wins. The furniture
-// gives way before the last of the soft block does, because a pet standing in front
-// of a nest reads as a pet standing in front of a nest, while a pet standing on
-// another pet reads as one pet — which is the bug this ordering exists to avoid.
+// `soft` is where the one on show is standing, and that does give way, because the
+// room is 128 base pixels across at its narrowest and the pets will not always fit
+// beside each other. They are asked to keep well clear of it, then merely clear of
+// it, then to share — whichever first leaves floor enough for the number of them.
+// Sharing a patch of floor reads as one pet in front of another, since they stand at
+// different depths and the nearer is drawn in front.
 export function freeFloor(hard = [], soft = [], count = 0) {
-  const whole = [[EDGE, 1 - EDGE]];
-  const firm = clearOf(whole, hard);
-  const near = soft.map(([a, b]) => {
-    const mid = (a + b) / 2;
-    const half = (b - a) / 4;
-    return [mid - half, mid + half];
-  });
-  const tries = [clearOf(firm, soft), clearOf(firm, near), clearOf(whole, near)];
+  const play = clearOf([[EDGE, 1 - EDGE]], hard);
+  if (!play.length) return [[EDGE, 1 - EDGE]];
   const need = floorFor(count);
-  return tries.find((spans) => widthOf(spans) >= need) || tries[tries.length - 1];
+  for (let i = 0; i < 2; i += 1) {
+    const shrink = 1 - i * 0.5;
+    const spans = clearOf(play, soft.map(([a, b]) => {
+      const mid = (a + b) / 2;
+      const half = ((b - a) / 2) * shrink;
+      return [mid - half, mid + half];
+    }));
+    if (widthOf(spans) >= need) return spans;
+  }
+  return play;
+}
+
+// Where the eggs sit in a nest, for however many there are.
+//
+// Past what the nest was drawn for, the last arrangement is reused and the extras
+// stack on its final spot. That cannot happen while MAX_EGGS is three and the nest
+// lists three, and the node suite holds those two to each other — but a nest that
+// drew nothing would be a worse way to find out.
+export function clutchSpots(item, n) {
+  const rows = (item && item.clutch) || [];
+  if (!rows.length || n <= 0) return [];
+  const row = rows[Math.min(n, rows.length) - 1];
+  return Array.from({ length: n }, (unused, i) => row[Math.min(i, row.length - 1)]);
 }
 
 // Lay the free spans end to end, place evenly along that strip, then map back to

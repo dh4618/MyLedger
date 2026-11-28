@@ -3,8 +3,8 @@ import { Sparkles } from 'lucide-react';
 import { useLang } from './i18n/LanguageProvider';
 import Pixel from './Pixel';
 import Pet from './Pet';
-import { spriteFor, MYSTERY_EGG, PIXEL_STAR_SMALL } from './pixels';
-import { ROOM, LAYER, spanAt, freeFloor, spreadAlong } from './items';
+import { spriteFor, contentBox, MYSTERY_EGG, PIXEL_STAR_SMALL } from './pixels';
+import { ROOM, LAYER, spanAt, freeFloor, spreadAlong, clutchSpots } from './items';
 import { roomScene } from './room';
 import { useTheme } from './ThemeProvider';
 import { stars, collection, activeEntry, progressOf, nextStage, stageOf, album, isPinned, residents, knownSpecies, seedAt, seedFromId, FEED_COST } from './game';
@@ -42,6 +42,21 @@ const wanderSpot = (seed, index, count, spans, floorY) => ({
   top: bpx(floorY - 3 + (seedAt(seed, 2) % 7)),
 });
 
+// A tap should land on the creature, not on the empty corners of its canvas. Every
+// sprite is drawn on a 24x24 box with a margin, and in the nest those boxes overlap
+// almost completely: three eggs sit within 14 base pixels of each other, so the one
+// drawn in front would swallow every tap meant for the two behind it.
+//
+// clip-path takes pointer events with it, which is the whole trick. Sideways only —
+// the top is pulled well outside the box so the heart, which floats above the head,
+// is neither clipped nor made untappable, and the bottom is left alone.
+const hitBox = (sprite) => {
+  const box = contentBox(sprite.rows, sprite.w, sprite.h);
+  const left = (box.x / sprite.w) * 100;
+  const right = ((sprite.w - box.x - box.w) / sprite.w) * 100;
+  return `inset(-100% ${right}% 0% ${left}%)`;
+};
+
 // Where completed tasks turn into something. Tasks earn stars, stars buy an egg, the
 // egg reveals one of four creatures, and you raise it by carrying on with your day.
 //
@@ -61,23 +76,34 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
   // nothing else.
   const { themeId } = useTheme();
   const scene = useMemo(() => roomScene(game, themeId), [game, themeId]);
-  // Where the one on show is standing, which decides whether the nest's front rim is
-  // drawn and whether there is a shadow on the carpet.
-  const shown = living.find((w) => w.isActive) || null;
-  const inNest = !!shown && shown.stage === 'egg';
-  const onCarpet = !!shown && !inNest;
-  // The others fill the floor nobody is using. A nest is solid, so they keep off it
-  // rather than standing in it; the spot the one on show is standing on is given up
-  // only if there is nowhere else, because in a room this size there often is not.
-  const others = living.filter((w) => !w.isActive).map((w) => w.id);
+
+  // The room has two places in it, and which one you are in is what you are, not
+  // which one you happen to be selected.
+  //
+  // Every egg is in the nest. That is what a nest is for, and the shelf holds three,
+  // so the nest's own art says where a clutch of one, two or three sits. Sorted by
+  // id and not by progress: the collection sorts by how grown things are, and a
+  // clutch that reshuffled itself every time you fed one of them would be a strange
+  // thing to watch.
+  const clutch = useMemo(
+    () => living.filter((w) => w.stage === 'egg').sort((a, b) => (a.id < b.id ? -1 : 1)),
+    [living],
+  );
+  const spots = clutchSpots(scene.nest && scene.nest.item, clutch.length);
+
+  // Everything hatched is in the play area, which is the floor that is not the
+  // nest's end of the room. The one on show stands on the carpet and stays put,
+  // since a pet that wandered off would leave its shadow behind.
+  const walkers = useMemo(() => living.filter((w) => w.stage !== 'egg'), [living]);
+  const onCarpet = walkers.some((w) => w.isActive);
+  const others = walkers.filter((w) => !w.isActive).map((w) => w.id);
   const spans = useMemo(() => {
     const solid = [scene.nest, scene.carpet]
       .filter((f) => f && f.solid)
       .map((f) => spanAt(f.at, f.width + ROOM.sprite));
-    const seat = inNest ? scene.nest : onCarpet ? scene.carpet : null;
+    const seat = onCarpet ? scene.carpet : null;
     return freeFloor(solid, seat ? [spanAt(seat.at, ROOM.sprite * 2)] : [], others.length);
-  }, [scene, inNest, onCarpet, others.length]);
-  // Anyone not in the nest stands on the floor, at the height the carpet seats a pet.
+  }, [scene, onCarpet, others.length]);
   const floorY = (scene.carpet && scene.carpet.seatY) || ROOM.floorTopY;
 
   // Petting. `pets` only counts taps, so that remounting the heart with it as a key
@@ -154,7 +180,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
             tapped, and they are hidden from assistive tech — the pets are the
             content. The nest's near rim is the one conditional piece: an empty bowl
             shows only its back half, which is what the art was drawn for. */}
-        {scene.pieces.filter((p) => !p.overNested || inNest).map((p) => (
+        {scene.pieces.filter((p) => !p.overNested || clutch.length > 0).map((p) => (
           <div
             key={p.key}
             className="dt-room-piece"
@@ -174,28 +200,36 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
           const sprite = spriteFor(who.species, who.stage);
           const isEgg = who.stage === 'egg';
           const name = creatureName(who.species);
-          // The one on show stands where its furniture seats it — in the nest if it
-          // is still an egg, on the carpet once it has hatched — and stays put, since
-          // a pet that wandered off would leave its shadow behind. Everyone else you
-          // have hatched mills about on the floor around them.
+          // Three places something can be, and which one is decided by what it is
+          // rather than by which one you have selected.
           //
-          // The seat comes off the furniture, so new nest art of a different height
-          // moves the egg with it. Falling back the other way round means an egg
-          // still has somewhere to be in a room with no nest in it.
-          const home = (isEgg ? scene.nest : scene.carpet) || scene.carpet || scene.nest;
-          const spot = who.isActive && home
-            ? { ...across(home.at), top: bpx(home.seatY) }
-            : { ...wanderSpot(who.seed, others.indexOf(who.id), others.length, spans, floorY), transform: 'translateX(-50%)' };
+          // An egg is in the nest, at its spot in the clutch. The seat and the spots
+          // both come off the nest itself, so nest art of another shape moves the
+          // eggs with it rather than leaving a number behind in this file.
+          const seat = clutch.indexOf(who);
+          const [dx, dy] = seat >= 0 ? (spots[seat] || [0, 0]) : [0, 0];
+          const home = isEgg ? scene.nest : scene.carpet;
+          const spot = isEgg && scene.nest
+            ? {
+              left: `${scene.nest.at * 100}%`,
+              top: bpx(scene.nest.seatY + dy),
+              transform: `translateX(-50%) translateX(${bpx(dx)})`,
+            }
+            : who.isActive && home
+              ? { ...across(home.at), top: bpx(home.seatY) }
+              : { ...wanderSpot(who.seed, others.indexOf(who.id), others.length, spans, floorY), transform: 'translateX(-50%)' };
           // Painter's order: whoever stands further down the room is nearer, so they
           // overlap the ones behind, and two pets sharing a patch of floor read as one
           // in front of the other rather than as a drawing order nobody chose.
           //
-          // The egg in the nest is the exception, and the reason the rim is a separate
-          // layer at all: it goes *under* that rim, which is what makes it sit inside
-          // the nest rather than on top of it. Both depths are named in items.js, with
-          // the gap above `pets` left for the nudge below.
-          const depth = who.isActive && isEgg
-            ? LAYER.nested
+          // The nest is the exception, and the reason its near rim is a separate layer
+          // at all: what is in it goes *under* that rim, which is what makes an egg
+          // sit inside the nest rather than on top of it. Within the nest the clutch
+          // is ordered back to front, so the one nestled in front overlaps the two
+          // behind it. Both depths are named in items.js, with room left above each
+          // for exactly these two nudges.
+          const depth = isEgg
+            ? LAYER.nested + Math.max(0, seat)
             : LAYER.pets + (who.isActive ? 3 : seedAt(who.seed, 2) % 7);
           return (
             <button
@@ -204,10 +238,18 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
               /* Which pet this is, in the markup. A roomful of creatures overlap by
                  design, so "the third button" is no way to name one. */
               data-pet={who.id}
-              className={`dt-resident ${who.isActive ? 'active' : 'walks'}`}
+              /* An egg never walks: it is in the nest, and the one on show stays on
+                 its carpet or it would leave its shadow behind. */
+              className={`dt-resident ${who.isActive ? 'active' : ''} ${!isEgg && !who.isActive ? 'walks' : ''}`}
               style={{
                 ...spot,
                 zIndex: depth,
+                /* Tapping lands on the creature rather than on the empty corners of
+                   its canvas. Three eggs in a nest overlap — the opening is 22 base
+                   pixels and an egg is 12 — so without this the one in front would
+                   take every tap, since its 24-wide box covers the other two whole.
+                   Clipped sideways only, and well above, so the heart still shows. */
+                clipPath: hitBox(sprite),
                 /* Tenths of a second, not whole ones, for the same reason the blink
                    uses them: nine possible walk lengths and eleven possible offsets
                    had two of three pets pacing in step on the first try. */

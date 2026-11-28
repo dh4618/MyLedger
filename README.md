@@ -388,28 +388,47 @@ egg in it share a centre, and so do a carpet, its shadow and the pet standing on
 a pet stands comes off the furniture's own `seat`, so taller nest art moves the egg up with
 it rather than leaving a number behind in another file.
 
-**Who is in it.** The pet on show stands where its furniture seats it — in the nest if it
-is still an egg, on the carpet once it has hatched — and stays put, since a pet that
-wandered off would leave its shadow behind. Everything else you have hatched mills about on
-whatever floor is left, spread evenly along it. Evenly, not by hash: a seeded x put a cat
-eight pixels behind a fox, which at this size is a cat you cannot see at all.
+**The room has two places in it**, and which one you are in is what you are, not which one
+you happen to be selected.
 
-What floor is left is **worked out, not tuned**. A nest is `solid`, so the others keep a
-sprite's width off it; a rug is not, and they walk over it. The room is 128 base pixels
-across at its narrowest and a nest, a rug and four pets want far more than that, so
-`freeFloor()` gives ground in order: keep off the furniture and well clear of the one on
-show, then merely clear of it, then let the furniture go. The furniture gives way *before*
-the last of that clearance does, because a pet in front of a nest reads as a pet in front
-of a nest, while a pet on another pet reads as one pet. Two hand-tuned percentage bands
-used to say this, and they had a cat standing in the nest.
+**Every egg is in the nest.** That is what a nest is for, and the shelf holds three, so the
+nest's own art says where a clutch of one, two or three sits — `clutch` in `items.js`,
+offsets in base pixels from its centre and its seat line, listed back to front, which is
+also the order they are drawn in. They overlap, and they have to: the opening in the near
+rim is 22 base pixels across and an egg is 12, so two just fit and three cannot. Spots go
+by **id**, not by progress: the collection sorts by how grown things are, and a clutch that
+reshuffled itself every time you fed one of them would be a strange thing to watch.
 
-> One thing worth knowing: there is no roomy spot for a decoration. The gap between the
-> nest and the rug looks like one and is in fact where the pets stand, because it is where
-> the free floor begins. The corner beside the nest is the one patch nobody can reach — it
-> is where the cushion goes, and why it is twelve pixels wide. The wall is the other
-> answer, and the catalogue would take it today: a piece with a y above `floorTopY`.
+**Everything hatched is in the play area**, which is the floor that is not the nest's end
+of the room. The one on show stands on the carpet and stays put, since a pet that wandered
+off would leave its shadow behind. The rest mill about on whatever floor is left, spread
+evenly along it. Evenly, not by hash: a seeded x put a cat eight pixels behind a fox, which
+at this size is a cat you cannot see at all.
 
-Who is in front follows who is standing lower, as before.
+What floor is left is **worked out, not tuned**. A nest is `solid`, and that one is
+absolute — no amount of crowding makes the nest's end of the room into play area. The spot
+the one on show is standing on *does* give way, by degrees, because the room is 128 base
+pixels across at its narrowest and the pets will not always fit beside each other: keep
+well clear of it, then merely clear, then share. Sharing reads as one pet in front of
+another, since they stand at different depths. Two hand-tuned percentage bands used to say
+all this, and they had a cat standing in the nest.
+
+**A tap lands on the creature, not on its canvas.** Every sprite is drawn on a 24×24 box
+with a margin, and in the nest those boxes overlap almost completely — three eggs sit
+within 14 base pixels of each other, so the one in front would swallow every tap meant for
+the two behind it. Each resident is clipped sideways to its own drawn pixels with
+`clip-path`, which takes pointer events with it. The clip is pulled well above the box so
+the heart, which floats over the head, is neither clipped nor made untappable.
+
+> One thing worth knowing: there is no spot on this floor a decoration is always visible
+> in. The gap between the nest and the rug looks like one and is in fact where the pets
+> stand, because it is where the play area begins. The cushion sits at the back of the play
+> area, where a pet is least often standing and in front of which they are welcome to
+> walk. The wall is the spot nothing can cover, and the catalogue would take one today: a
+> piece with a y above `floorTopY`.
+
+Who is in front follows who is standing lower, as before — except in the nest, where the
+clutch is ordered back to front so the egg nestled in front overlaps the two behind it.
 
 **The art is images, not `<Pixel>` sprites**, which is the one place in the app that is
 true. Three reasons: the wallpaper is a dotted-and-bricked texture that run-collapsing
@@ -488,6 +507,10 @@ hatching is what frees one, since an egg that grows into a creature leaves the e
 joins the creatures. So the cap paces how many you have on the go, not how many you may
 ever buy. The store says how many spaces are left on the row rather than only refusing at
 the button, because a limit you meet as a button that has stopped working reads as a fault.
+
+It is also what the nest has to hold: every egg is in the nest, so the nest's `clutch`
+lists an arrangement for one, two and three. Those two numbers live in different files and
+have no other way to agree, so the node suite holds them to each other.
 
 > **The pacing and the price are currently turned down for testing**: `STAGE_STEPS` is
 > `[1, 1, 1]` and `EGG_PRICE` is `1`, so the whole loop runs in a handful of taps. Put

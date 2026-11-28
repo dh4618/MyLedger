@@ -86,7 +86,9 @@ export function roomScene(game, themeId) {
     // Where a pet stands, and how much floor the others have to keep clear of it.
     // Both come off the furniture, so new art of a different size moves the pets
     // with it rather than leaving them hanging in the air.
-    nest: nest ? { at: nest.at, seatY: nest.seat.y, width: nest.pieces[0].w, solid: !!nest.solid } : null,
+    nest: nest
+      ? { at: nest.at, seatY: nest.seat.y, width: nest.pieces[0].w, solid: !!nest.solid, item: nest }
+      : null,
     carpet: carpetItem
       ? {
         at: carpetItem.at,
