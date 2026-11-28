@@ -1,0 +1,104 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useDurableValue } from './useStore';
+import { genId } from './ids';
+import { spriteFor, MYSTERY_EGG } from './pixels';
+import {
+  emptyGame, normalizeGame, stars, buyEgg, buyItem, openEgg, selectPet, feed, migrate, iconFor, pinIcon, clearIcon,
+} from './game';
+
+// The picture you pinned, mirrored to this device.
+//
+// The pin lives in the `game` blob, which is exactly what the loading screen is waiting
+// for — so the screen that waits for your pet could never show it. A copy here is read
+// before the first paint and written whenever the pin changes, which costs one tiny
+// localStorage entry and means the app opens on your creature rather than on a generic
+// egg that swaps a second later.
+//
+// It is a cache, not state: `iconFor` still validates the real pin against the album,
+// and an unknown species falls back to the mystery egg by itself.
+const BOOT_ICON_KEY = 'ledger-boot-icon';
+const readBootIcon = () => {
+  try {
+    const raw = localStorage.getItem(BOOT_ICON_KEY);
+    const icon = raw ? JSON.parse(raw) : null;
+    return icon && icon.species && icon.stage ? icon : null;
+  } catch (e) { return null; }
+};
+
+// The hatchery: the game blob, the rules in game.js applied to it, and the app's face.
+//
+// `total` is the count of completed tasks. Stars are earned from it and never written
+// back to it, which is why it comes in from useTasks rather than living here.
+export default function useHatchery(store, { total }) {
+  const stored = useDurableValue(store, {
+    key: 'game', backup: 'game', label: 'error.label.game', empty: emptyGame, read: normalizeGame,
+    accepts: (v) => !!v && typeof v === 'object' && !Array.isArray(v),
+  });
+  const save = stored.save;
+
+  // Growing is something you do now — feeding writes the progress and settles the
+  // consequences on the spot — so nothing here watches the task count except this one
+  // fold, which brings a save written under the old auto-growth rules up to date.
+  const gameNorm = useMemo(() => normalizeGame(stored.value), [stored.value]);
+  const game = useMemo(() => migrate(gameNorm, total), [gameNorm, total]);
+  // migrate returns the same object when there is nothing to do, so this writes once,
+  // on the first load of an old save, and never again.
+  useEffect(() => { if (game !== gameNorm) save(game); }, [game, gameNorm]);
+
+  // The baseline is written once, the first time the hatchery sees this account: until
+  // it exists there is nothing to earn above, which is how stars start at zero without
+  // a migration. Gated on loading so it is set from the real history, not from the
+  // empty log the app holds before the first read returns.
+  useEffect(() => {
+    if (store.loading) return;
+    if (Number.isFinite(game.baseline)) return;
+    save({ ...game, baseline: total });
+  }, [store.loading, game, total]);
+
+  // The app's face: the picture you pinned, or the generic egg. Nothing else sets it —
+  // it used to follow whatever you were raising, which meant the icon changed under you
+  // every time a creature grew. The rule lives in game.js so the album can show which
+  // of the two modes it is in without re-deriving it.
+  const face = iconFor(game);
+
+  // Keep the device's copy in step with the real pin, so the next cold start opens on
+  // it. Written on every change rather than on pin, which also covers unpinning and a
+  // pin that the album no longer backs.
+  useEffect(() => {
+    try {
+      if (face) localStorage.setItem(BOOT_ICON_KEY, JSON.stringify(face));
+      else localStorage.removeItem(BOOT_ICON_KEY);
+    } catch (e) { /* private mode, blocked storage: the egg is a fine fallback */ }
+  }, [face && face.species, face && face.stage]);
+
+  // Read once, before anything has loaded. useState's initialiser rather than a ref so
+  // it is not re-read on every render.
+  const [bootIcon] = useState(readBootIcon);
+
+  // Each rule returns null when it can't — no stars, nothing to feed, already grown —
+  // and the button is disabled for the same reasons, so a null is simply not saved.
+  const apply = (next) => { if (next) save(next); };
+
+  return {
+    game,
+    total,
+    balance: stars(game, total).balance,
+    faceSprite: face ? spriteFor(face.species, face.stage) : MYSTERY_EGG,
+    bootSprite: bootIcon ? spriteFor(bootIcon.species, bootIcon.stage) : MYSTERY_EGG,
+
+    open: (id) => apply(openEgg(game, id, Math.floor(Math.random() * 100000))),
+    select: (id) => apply(selectPet(game, id)),
+    feed: () => apply(feed(game, total)),
+    pin: (species, stage) => apply(pinIcon(game, species, stage)),
+    unpin: () => save(clearIcon(game)),
+    buyEgg: () => apply(buyEgg(game, total, genId())),
+    // One handler for everything in the catalogue, because the catalogue is what decides
+    // what is in it. buyItem puts a slot item in its slot as well, so a bought wallpaper
+    // is on the wall rather than in a drawer.
+    buyItem: (itemId) => apply(buyItem(game, total, itemId)),
+
+    // A backup carries the game as the app reads it — normalised and brought up to date —
+    // rather than whatever was last written.
+    stored: [{ ...stored.slice, snapshot: () => game }],
+  };
+}

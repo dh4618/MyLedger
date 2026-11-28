@@ -21,9 +21,10 @@ const FLUSH_DELAY = 600;
 //      it. `visibilitychange` fires while the page is still alive, so the request has
 //      time to finish instead of being abandoned mid-flight.
 //
-// `persist` and `locked` come from the component because they carry its error reporting
-// and its "a load failed, don't overwrite good data" latch. Both are held in refs so a
-// re-render doesn't churn the listeners.
+// `persist` and `locked` come from useStore, because they carry its error reporting and
+// its "a load failed, don't overwrite good data" latch. Both are held in refs so a
+// re-render doesn't churn the listeners. Used through useDurableValue there, which adds
+// the React state and the key's place in the load and the backup.
 export default function useDurableBlob({ storageKey, label, persist, locked }) {
   const latest = useRef(null);
   const timer = useRef(null);

@@ -1,7 +1,7 @@
 // Turns a range of days into a per-goal report. Pure: no React, no storage, no Intl.
 // Everything it needs about *what happened* arrives through `getTasksForDate`.
 //
-// That indirection is the whole design. Ledger's getTasksForDate already encodes every
+// That indirection is the whole design. useTasks's getTasksForDate already encodes every
 // rule that decides whether a task was live on a day — weekly matching, the monthly
 // short-month clamp, createdDate/endDate bounds, the per-day removedRecurring skip list,
 // and carry-over tasks resolved onto their home day. Asking it, rather than re-deriving
@@ -19,7 +19,7 @@ const foldName = (name) => String(name || '').trim().toLowerCase();
 
 /**
  * @param dateStrs   ascending date keys to report on — already trimmed to today by the caller
- * @param getTasks   (dateStr) => tasks live on that day, Ledger's getTasksForDate
+ * @param getTasks   (dateStr) => tasks live on that day, useTasks's getTasksForDate
  * @param isDone     (dateStr, taskId) => was it ticked on that day
  * @param goals      the goal list, for names, colours and ordering
  * @param presets    preset templates, so an unused one still appears with a zero
