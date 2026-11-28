@@ -14,6 +14,9 @@ built for the iPhone Home Screen — see the sections below.
 ## Setup
 
 ### 1. Install
+
+Needs Node 20.19 or later (or 22.12 or later), which is what Vite 8 requires.
+
 ```bash
 npm install
 ```
@@ -47,6 +50,39 @@ frontend code; those bypass RLS entirely.
 ```bash
 npm run dev
 ```
+
+### Tests
+
+```bash
+npm test                       # the rules: the hatchery, the room, the sprites, schedules
+npm run test:browser           # the app itself, in a real browser, on the dev server
+npm run test:browser:build     # the same, against a production build
+npm run test:browser -- room   # only the browser suites whose name contains "room"
+```
+
+`npm test` is plain Node with no dependencies, and runs in a couple of seconds. It covers
+`src/game.js`, `src/items.js`, `src/pixels.js`, `src/schedule.js` and `src/seeds.js` —
+the parts with no React in them, which is where most of the rules live.
+
+`npm run test:browser` drives the real app in Chromium: the day page, the hatchery, the
+room, the store, the star flight, every theme, both languages, and whether what you have
+survives a backup, a sign-out and the app being closed mid-write. It needs a browser for
+Playwright, once per machine:
+
+```bash
+npx playwright install chromium
+```
+
+It needs nothing else. Each suite starts its own dev server and answers the app's
+Supabase traffic from an in-memory table, with mock credentials passed through the
+environment — which Vite ranks above any `.env` on disk, so a test run can never reach a
+real project even on a machine that has one configured.
+
+`npm run test:browser:build` runs the same suites against a production build instead,
+made with those mock credentials into a temporary directory. The dev server neither
+bundles nor minifies, so it says nothing about what a deploy actually serves — and a
+change to the bundler or the minifier touches *only* that. **Run this one after any
+change to Vite, its plugins or `vite.config.js`.**
 
 ### 5. Set a password (first run only)
 
@@ -103,6 +139,16 @@ Then either:
 - **Vercel** — push to GitHub, import the repo at vercel.com, add the two `VITE_…` env vars
   in the project settings. Every `git push` redeploys automatically.
 - **Netlify** — same flow; build command `npm run build`, publish directory `dist`.
+
+The build needs Node 20.19+ or 22.12+ on the host too. Vercel's current default meets that;
+an older project pinned to Node 18 in its settings would not, and would fail to build.
+
+**Which browsers it runs in:** Safari and iOS 16.2 or later, Chrome and Edge 111 or later,
+Firefox 113 or later — every iPhone from the 8 onward. That floor is set by the app, not by
+the build tool: the stylesheet mixes its soft colours with `color-mix()` over CSS
+variables, which nothing can translate for an older browser, and `vite.config.js` targets
+exactly those versions so the rest of the build never asks for more. Change it there, on
+purpose, if that ever needs to move.
 
 Add your deployed URL to **Supabase → Authentication → URL Configuration → Redirect URLs**,
 otherwise the emailed link will bounce back to localhost. (Password sign-in doesn't depend on
@@ -278,7 +324,7 @@ rather than International Style, so it takes a grotesque with `--display-trackin
 
 Adding a palette takes three edits:
 1. A `[data-theme="<id>"]` block of tokens in `src/theme.css`.
-2. An entry in `COLOR_THEMES` in `src/themes.jsx` (name key, `themeColor`, `statusBar`).
+2. An entry in `COLOR_THEMES` in `src/themes.js` (name key, `themeColor`, `statusBar`).
 3. The id and its background in the small map in the inline `<script>` in `index.html` —
    that script applies the saved theme before React boots, which is what stops the app
    flashing the wrong colours on launch.
@@ -346,59 +392,150 @@ the slot can't disagree about what you know.
 
 ### The room
 
-At the top of the tab is a **room**, with a hatch half on the left and a play half on the
-right. Eggs wait in the nest; hatched creatures play on the mat. Only hatched creatures
-walk, an opened egg sits there so the room isn't empty while you're incubating, and an
-unopened one stays out of it because you don't know what's in it.
+At the top of the tab is a **room**: a papered wall, a brick dado, a nest on the left and
+a carpet on the right. The art is supplied as pixel art on a **128×72 base canvas**, drawn
+at a whole-number scale with `image-rendering: pixelated` — nothing is ever drawn at a
+fraction of a pixel.
 
-**The two halves are a concept, not furniture.** Neither is captioned and nothing is drawn
-between them: where the nest and the mat are is what says it, and a label on each would be
-the app explaining its own furniture. There are no words in the room at all.
+**The scale is a media query.** `--s` is 3 wherever the whole 128px scene fits (384px of
+screen and up, which is every iPhone from the 14 onward) and 2 below it. The room is
+full-bleed, breaking out of the page's gutters to the container's edges: at ×3 the scene
+is 384px wide and the gutters would leave only 362. Edge to edge it is also the right
+shape — 134 base pixels at 402, against the 128 it was drawn at — and the wallpaper tile
+repeats to cover the difference. At 480, the container's maximum, it is 160.
 
-The zone table lives in `HatcheryPanel` and is handed to CSS as custom properties rather than
-written out twice, so the nest is drawn at the middle of the band eggs stand in and the two
-can't drift apart as the layout is tuned.
+**What is in the room is a catalogue, not a layout.** `src/items.js` lists every item in
+the game — an id, a slot, a price, where it stands, what it is drawn from, and at what
+depth. `src/room.js` holds the pictures and turns a save into a scene. The panel maps over
+that scene. So a second nest, a bought wallpaper or a lamp in the corner is **an entry in
+`items.js`, a file in `assets/room`, and a name in `strings.js`** — no change to the React
+and none to the CSS. If a change to the room needs either of those, something that belongs
+in the catalogue has leaked out of it.
 
-**Creatures blink**, every few seconds, with their eyes actually closed: each sprite has a
-second drawn frame, and the blink is that frame laid over the first and uncovered for a
-sixth of a second. It can be revealed rather than cross-faded because the pair share a
-canvas and differ only in the eyes, so the top frame covers the one beneath wherever it is
-drawn at all — one animation, no second timeline to drift out of step.
+A **slot** holds exactly one thing — `wallpaper`, `nest`, `carpet` — and every slot has a
+free default, so an untouched save furnishes a whole room and there is nothing to backfill
+for anyone already playing. An **accessory** is not a slot: you own any number, and each
+has one fixed spot. Buying one puts it in the room; there is nothing to arrange.
 
-An egg has no eyes, so its second frame is the whole shape nudged a pixel: the same
-machinery **wobbles** it.
+Ownership lives in two fields on the save: `owned`, the ids you have bought, and `room`,
+which item fills each slot. Both are *resolved* rather than read back — a slot naming
+something you do not own, something from another slot, or art that has left the app falls
+back to the default, so the room is always drawable whatever a save says.
 
-The period and offset are seeded per creature, in **tenths** of a second. Whole seconds gave
-six periods and seven offsets, and three creatures found a collision on the first try — the
-same lesson as the stacked residents, one layer down.
+**Depth is one table**, `LAYER` in `items.js`: floor, furniture back, what is nested in it,
+furniture front, pets. The nest's near rim is a piece of its own for one reason — it goes
+*over* the egg, which is what makes the egg sit inside the nest rather than on top of it.
+Those numbers used to be loose in the panel's JSX and in `theme.css`, which is exactly how
+an accessory ends up painted over a pet.
 
-**The pet in the slot blinks too** — it is the one you are looking at while you feed it. Both
-places render the same `Pet` component and take their seed from `seedFromId`, so a creature
-keeps one rhythm whether you are watching it in the room or in the slot, rather than
-appearing twice on screen blinking at two different times.
+Furniture is placed by **proportion** rather than by its drawn x, so the scene spreads with
+the screen instead of sitting in a 128px island. The art is drawn to suit: a nest and the
+egg in it share a centre, and so do a carpet, its shadow and the pet standing on it. Where
+a pet stands comes off the furniture's own `seat`, so taller nest art moves the egg up with
+it rather than leaving a number behind in another file.
 
-**Who is in front** follows who is standing lower: `z-index` is the resident's `top`, so two
-creatures sharing a patch of mat read as one in front of the other rather than as a drawing
-order nobody chose.
+**The room has two places in it**, and which one you are in is what you are, not which one
+you happen to be selected.
 
-**Eggs are laid out, creatures are scattered.** A creature's spot, roam and gait all come from
-a hash of its id, so it keeps them across re-renders instead of teleporting on every repaint.
-That hash is an **avalanche mix, not `h * 31 + char`**: `genId()` is a timestamp plus a short
-random suffix, so two creatures bought in the same session differ in a character or two, and
-a weak hash put them within a couple of percent of each other — the room looked like one
-stacked pile. Eggs get no hash for their x: they are spaced evenly across the nest in
-collection order, because seeded spots in a band that narrow piled two eggs on top of each
-other often enough to look like a bug, and eggs in a nest sit in a row anyway.
+**Every egg is in the nest.** That is what a nest is for, and the shelf holds three, so the
+nest's own art says where a clutch of one, two or three sits — `clutch` in `items.js`,
+offsets in base pixels from its centre and its seat line, listed back to front, which is
+also the order they are drawn in. They overlap, and they have to: the opening in the near
+rim is 22 base pixels across and an egg is 12, so two just fit and three cannot. Spots go
+by **id**, not by progress: the collection sorts by how grown things are, and a clutch that
+reshuffled itself every time you fed one of them would be a strange thing to watch.
 
-`left` is the **middle** of a resident, not its left edge — the sprites are 12 to 21 pixels
-wide, and a shared left edge put a tall thin egg and a wide cat in visibly different places
-within the same band. The wander animation is therefore on an inner element, since the outer
-is already using its transform to centre the sprite.
+**Everything hatched is in the play area**, which is the floor that is not the nest's end
+of the room. The one on show stands on the carpet and stays put, since a pet that wandered
+off would leave its shadow behind. The rest mill about on whatever floor is left, spread
+evenly along it. Evenly, not by hash: a seeded x put a cat eight pixels behind a fox, which
+at this size is a cat you cannot see at all.
 
-Wall, rail and floor are hard-stop CSS gradients; the nest and ball are sprites. The first
-version tiled both surfaces with small alternating squares, which is the pattern every image
-editor uses to mean *nothing here* — the room read as a missing background. Striped paper and
-grouted tiles say wall and floor instead.
+What floor is left is **worked out, not tuned**. A nest is `solid`, and that one is
+absolute — no amount of crowding makes the nest's end of the room into play area. The spot
+the one on show is standing on *does* give way, by degrees, because the room is 128 base
+pixels across at its narrowest and the pets will not always fit beside each other: keep
+well clear of it, then merely clear, then share. Sharing reads as one pet in front of
+another, since they stand at different depths. Two hand-tuned percentage bands used to say
+all this, and they had a cat standing in the nest.
+
+**A tap lands on the creature, not on its canvas.** Every sprite is drawn on a 24×24 box
+with a margin, and in the nest those boxes overlap almost completely — three eggs sit
+within 14 base pixels of each other, so the one in front would swallow every tap meant for
+the two behind it. Each resident is clipped sideways to its own drawn pixels with
+`clip-path`, which takes pointer events with it. The clip is pulled well above the box so
+the heart, which floats over the head, is neither clipped nor made untappable.
+
+> One thing worth knowing: there is no spot on this floor a decoration is always visible
+> in. The gap between the nest and the rug looks like one and is in fact where the pets
+> stand, because it is where the play area begins. The cushion sits at the back of the play
+> area, where a pet is least often standing and in front of which they are welcome to
+> walk. The wall is the spot nothing can cover, and the catalogue would take one today: a
+> piece with a y above `floorTopY`.
+
+Who is in front follows who is standing lower, as before — except in the nest, where the
+clutch is ordered back to front so the egg nestled in front overlaps the two behind it.
+
+**The art is images, not `<Pixel>` sprites**, which is the one place in the app that is
+true. Three reasons: the wallpaper is a dotted-and-bricked texture that run-collapsing
+barely dents, so a room would be a couple of thousand SVG rects per theme; the art is
+pre-themed, so there is nothing for CSS tokens to do; and every file is under a kilobyte,
+so Vite inlines each as a data URI and the app still makes **no image requests** and still
+works offline from the first paint.
+
+A colour theme swaps the wallpaper tile and nothing else. That is a property of the
+*default* wall, which carries one tile per theme because a plain wall should take the
+palette you picked — a bought wallpaper is a look of its own and brings a single image.
+Which is the decision to make when that art is drawn: four palettes, or ignore them.
+
+### Idling, and petting
+
+Each stage has **three drawn frames**: open, blink, and a happy face with `^^` eyes and a
+blush. An egg has no eyes, so its three are a still and a one-pixel wobble each way.
+
+Idle is a blink every four seconds or so and a one-pixel bob every 1.6s, both seeded per
+pet in tenths of a second so a roomful is not in time. Everything is `step-end`: a sprite
+that glides between positions is the one thing that would give away that this is a web
+page.
+
+**Tapping a pet pets it.** Each one is a real `<button>` labelled *Pet the fox*. For 1.3s
+it wears the happy face, hops twice, and a heart rises four pixels above its head and
+vanishes. An egg has no face to change, so it shakes instead and still gets a heart.
+Tapping again restarts the reaction; the heart is keyed on the tap count, which is what
+remounts it so the rise starts over.
+
+**All of that is `src/Pet.jsx`, and that is the point.** It was split in two: the component
+drew the frames, and whatever showed it had to know to draw a heart as well, where that
+heart went for each species and stage, and what to key it on. Which meant petting worked in
+exactly one place, and a new creature needed four more hand-measured numbers in a table
+before its heart sat on its head.
+
+**Where the head is comes off the drawing.** `headAnchor()` in `pixels.js` is two lines —
+the topmost row the creature draws on, and the middle of what it draws — and it reproduces
+all sixteen entries of the table it replaced, exactly. So a fifth species gets its heart
+placed for nothing. It rounds, and the rounding is load-bearing: a creature an even number
+of pixels wide has its centre *between* two of them, and a heart on that half pixel is
+drawn across a pixel boundary, which at ×3 is a 1.5px edge the browser smears.
+
+**A pet's motion is in shares of its own box**, not in base pixels. A sprite is 24 pixels
+square, so one of them is 4.1667% of it however big it is drawn — which is what lets one
+component be the pet in the room, scaled by a whole number a media query picks, and the pet
+in the feeding card at 104px, without either telling it which. In the room the shares still
+land on whole screen pixels, because the box is 24 times a whole number and these are
+twenty-fourths of it. They were `calc(1px * var(--s))`, which meant a pet only moved inside
+something that had set `--s`: the one in the feeding card never bobbed.
+
+Three elements carry one transform each — the outer centres the sprite on its spot, the
+next wanders, the third bobs or hops — because an element has only the one and the later
+animation would simply replace the earlier. The heart hangs off a fourth, outside the
+hopping one, so it rises straight rather than hopping along. The hop and the shake beat the
+bob on specificity, which is how one element plays one of three animations without any of
+them knowing about the others.
+
+**Reduced motion**: nothing bobs, blinks, wanders, hops or rises. Petting still shows the
+happy face, which is an opacity rather than an animation, and the heart still appears — it
+has to lose its animation outright, since a filled-forwards rise with no duration would
+land on its last frame and be invisible.
 
 ### Pacing and price
 
@@ -410,9 +547,40 @@ last. `STAGE_AT` is derived from it, so the thresholds have one source of truth.
 work towards, which is what makes buying it worth anything. `FEED_COST` is what a meal
 costs: **1 star**, so a creature raised from egg to adult is forty tasks all told.
 
-> **Both are currently turned down for testing**: `STAGE_STEPS` is `[1, 1, 1]` and
-> `EGG_PRICE` is `1`, so the whole loop runs in a handful of taps. Put them back to
-> `[5, 10, 15]` and `10` before this is used for real.
+`MAX_EGGS` is how many eggs you can hold at once: **three**. Opened and unopened both
+count — it is three spaces on a shelf, not a rule about what you have looked at — and
+hatching is what frees one, since an egg that grows into a creature leaves the eggs and
+joins the creatures. So the cap paces how many you have on the go, not how many you may
+ever buy. The store says how many spaces are left on the row rather than only refusing at
+the button, because a limit you meet as a button that has stopped working reads as a fault.
+
+It is also what the nest has to hold: every egg is in the nest, so the nest's `clutch`
+lists an arrangement for one, two and three. Those two numbers live in different files and
+have no other way to agree, so the node suite holds them to each other.
+
+> **The pacing and the price are currently turned down for testing**: `STAGE_STEPS` is
+> `[1, 1, 1]` and `EGG_PRICE` is `1`, so the whole loop runs in a handful of taps. Put
+> them back to `[5, 10, 15]` and `10` before this is used for real. The cushion's price in
+> `items.js` is a testing value in the same way — what furniture should cost is a decision
+> for when there is a catalogue of it rather than one worked example.
+
+### The store
+
+Two kinds of row. The **mystery egg**, which you buy as many of as the shelf holds, and
+one row for **every priced item in the catalogue** — rendered from `FOR_SALE` in
+`items.js`, so a new wallpaper or a second nest appears here, named and priced, without
+`StorePanel.jsx` being touched.
+
+Furniture is bought once and owned for good: an owned row is a label, not a dead button,
+because there is nothing to sell back and no second copy to own. Buying a **slot** item
+also puts it in its slot — you bought a wallpaper to look at, and one that needed applying
+afterwards would need a picker, which is worth building when there is a second wallpaper to
+choose between and not before. `equip()` is in `game.js` ready for it. An **accessory**
+needs no equipping: it has one fixed spot and appears in the room straight away.
+
+Each row says what it sells in the markup (`data-buy`), since "the second button on the
+page" is a brittle way for anything — a test, a screen reader's rotor, a person in a
+debugger — to say *the egg*.
 
 ### The collection
 
@@ -538,8 +706,8 @@ runs a month of game actions and asserts the `days` blob comes out byte-identica
 
 ### The art
 
-`src/pixels.js` holds all sixteen creature sprites — **two frames each** — as a palette plus
-one string per row. A few KB gzipped, no image requests, crisp at any size through `<Pixel>`,
+`src/pixels.js` holds all sixteen creature sprites — **three frames each** — as a palette
+plus one string per row. A few KB gzipped, no image requests, crisp at any size through `<Pixel>`,
 and a redraw replaces that one file. They keep their own palettes rather than being
 recoloured per theme: they are drawn artwork, and each carries its own outline, so they read
 on every palette. `alt` is the second frame against the same palette: eyes closed, or for an
@@ -548,10 +716,10 @@ egg the whole shape nudged a pixel.
 It is generated from 32 transparent 24×24 PNGs, and **three properties of that source are
 load-bearing**. A redraw should keep all three:
 
-- **One canvas size for everything.** The frames of a pair then stack exactly, which is what
-  lets the blink be one drawing over another instead of a swap; and the stages sit at their
-  true relative sizes, a kid smaller than an adult because it is drawn smaller rather than
-  because `<Pixel>` was handed a number.
+- **One canvas size for everything.** A stage's three frames then stack exactly, which is
+  what lets the blink be one drawing over another instead of a swap; and the stages sit at
+  their true relative sizes, a kid smaller than an adult because it is drawn smaller rather
+  than because `<Pixel>` was handed a number.
 - **Bottom-aligned.** Every creature stands on the canvas's last row, so one placement rule
   puts any shape's feet on the floor.
 - **A real alpha channel.** The first set of these was recovered from a flat sheet, where
@@ -559,6 +727,12 @@ load-bearing**. A redraw should keep all three:
   colour got the frog's eyes, the cat's muzzle and Inky's page wrong, since those are white
   *paint* rather than holes, which is invisible on a light background and obvious on Dracula.
   With alpha there is nothing to guess.
+
+`<Pixel>` resolves `frame` against the sprite and falls back to the first. It read
+`frame === 'alt' && sprite.alt` while there were only two, which quietly drew the *open*
+frame when asked for the happy one — a sprite that animated perfectly and showed nothing.
+The art-as-data pass now asserts all three frames are different drawings, which is what
+caught it.
 
 Because the canvas is uniform, `<Pixel>` has to be told which of two things `size` means.
 `fit="content"`, the default, crops to the drawn pixels so a picture **fills the slot it is
@@ -568,8 +742,12 @@ passes `fit="canvas"` to keep the whole frame, for the two reasons above: relati
 frames that line up. Cropping an egg's wobble frame to its content would faithfully undo the
 wobble.
 
-Below the creatures, the same file holds the app's own **furniture**: the star, the `+1`, the
-nest, the ball. Those are the other way round — UI, not artwork, so they have to sit inside
+The same file also answers **where a creature's head is** (`headAnchor`), which is what the
+heart you get for petting one hangs off. It shares `contentBox` with the cropping above —
+one measurement, one home.
+
+Below the creatures, the same file holds the app's own **furniture**: the star and the `+1`.
+Those are the other way round — UI, not artwork, so they have to sit inside
 four palettes without looking pasted on, and their palettes are **CSS rather than hex**:
 `currentColor`, `var(--accent)`, `color-mix(...)`. `<Pixel>` renders a palette entry
 containing `(` as an inline style rather than a `fill` attribute; var() in a presentation
@@ -601,6 +779,22 @@ The storage keys and data shapes are identical, so it transfers as-is.
 
 ## Notes
 
+- **Where things are.** Rules with no React in them live in plain modules, each with a
+  node suite: `game.js` (the hatchery), `items.js` (the room's catalogue), `pixels.js`
+  (the sprites), `schedule.js` (when a repeating task happens), `seeds.js` (the stable
+  random numbers behind each pet's habits), `report.js` and `streak.js`. Each tab is its
+  own component — `HatcheryPanel`, `StorePanel`, `ReportPanel` — and the day page's row,
+  the month picker and a goal's detail are `TaskRow`, `CalendarPicker` and `GoalDetail`.
+- **`Ledger.jsx` is still the biggest file by far, and that is the next thing to fix.** It
+  holds every piece of state the app has — tasks, goals, the hatchery, the open sheet, the
+  task form, the star flights — plus the handlers for all of them, which is why
+  `GoalDetail` takes some forty props: every one is state that lives in Ledger. Moving the
+  JSX out further would only move that problem. The fix is to split the *state* by what
+  it is about: a `useTasks` hook owning days, repeats, presets and `getTasksForDate`; a
+  `useGoals` hook; a `useHatchery` hook owning the game blob and its handlers. Each tab and
+  sheet then takes what it needs from one of those, and Ledger becomes the layout and the
+  tab bar. It is a mechanical change with a lot of surface, so it wants its own pass, with
+  the browser suites run against it at every step.
 - Data model is deliberately simple: one `kv` row per key per user. `all-days` holds the
   entire day history as a single JSON blob, which keeps request counts low. If it ever grows
   unwieldy (many years in), splitting it per-year would be the natural next step.
@@ -608,8 +802,11 @@ The storage keys and data shapes are identical, so it transfers as-is.
   `game` — neither needed a schema change. **Anything added here also has to go into
   Export and Restore** (`openExportModal` and the restore path in `Ledger.jsx`), or a restore
   silently wipes it.
-- `src/storage.js` is the only file that knows about Supabase. Swapping to a different
-  backend later means rewriting that one file.
+- `src/storage.js` is the only file that reads or writes data, and so the only one that
+  knows about the `kv` table. Swapping to a different store later means rewriting that one
+  file. Signing in and out is a separate concern and talks to Supabase's auth directly,
+  from where it happens: `Auth.jsx`, `PasswordSetting.jsx`, sign-out in `Ledger.jsx`, and
+  `usePersistedPreference.js`, which waits for a session before syncing a preference.
 - **Tap-at-a-time writes are debounced, so they need a write-ahead copy.** Day and hatchery
   writes batch for 600ms before going to the network, which leaves a window where a change
   exists only in memory. An installed iOS web app is very good at closing inside that

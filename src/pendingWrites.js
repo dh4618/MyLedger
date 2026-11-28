@@ -4,7 +4,7 @@
 // change exists only in memory. On an iPhone that window is easy to hit: tick the last
 // thing on the list and immediately swipe the app away or lock the phone, and the write
 // never happens. Nothing warns you, because from the app's point of view the tap
-// succeeded. Adding a grocery item in a shop with one bar of signal is the same story.
+// succeeded. Feeding a pet on one bar of signal is the same story.
 //
 // For days the loss is worse than it first looks. A keep-until-complete task's home day
 // is derived from *where its completion is recorded*, so a lost tick doesn't just leave

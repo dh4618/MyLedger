@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node test/run.mjs .",
+    "test:browser": "node test/run.mjs browser",
+    "test:browser:build": "node test/run.mjs browser --build"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
@@ -15,7 +18,8 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.1",
-    "vite": "^5.4.0"
+    "@vitejs/plugin-react": "^5.2.0",
+    "playwright": "1.63.0",
+    "vite": "^8.4.0"
   }
 }

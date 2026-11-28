@@ -1,10 +1,10 @@
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useMemo } from 'react';
 import { COLOR_THEMES, THEME_IDS, DEFAULT_THEME_ID, getColorTheme } from './themes';
 import { usePersistedPreference } from './usePersistedPreference';
 
 // The palette, and only the palette. Mascots were a second setting here until the
-// hatchery replaced picking a character with earning one — the app's face now comes
-// from whatever you are raising, which lives in the `game` blob, not in a preference.
+// hatchery replaced picking a character with earning one — the app's face is now the
+// picture you pin from the album, which lives in the `game` blob, not in a preference.
 //
 // Must match the key used by the pre-React script in index.html.
 const THEME_LOCAL_KEY = 'ledger-theme';
@@ -64,11 +64,15 @@ export function ThemeProvider({ children }) {
 
   const theme = getColorTheme(themeId);
 
-  return (
-    <ThemeContext.Provider value={{ theme, themeId, setThemeId, themes: COLOR_THEMES }}>
-      {children}
-    </ThemeContext.Provider>
+  // Memoized, as LanguageProvider's is. Built fresh on every render it was a new object
+  // each time this re-rendered, and every component using the theme re-rendered with it
+  // whether or not the theme had changed.
+  const value = useMemo(
+    () => ({ theme, themeId, setThemeId, themes: COLOR_THEMES }),
+    [theme, themeId, setThemeId],
   );
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme() {

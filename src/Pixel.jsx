@@ -1,5 +1,5 @@
 import React from 'react';
-import { PIXEL_ALPHABET } from './pixels';
+import { PIXEL_ALPHABET, contentBox } from './pixels';
 
 // Draws a sprite from src/pixels.js as SVG rects.
 //
@@ -20,30 +20,21 @@ import { PIXEL_ALPHABET } from './pixels';
 // of the rects.
 const isCss = (paint) => typeof paint === 'string' && paint.includes('(');
 
-// The drawn pixels, ignoring any transparent margin. Cheap next to building the rects,
-// which already walks every cell.
-function contentBox(rows, w, h) {
-  let x0 = w; let y0 = h; let x1 = -1; let y1 = -1;
-  rows.forEach((row, y) => {
-    for (let x = 0; x < row.length; x += 1) {
-      if (row[x] === '.') continue;
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      if (y > y1) y1 = y;
-    }
-  });
-  if (x1 < 0) return { x: 0, y: 0, w, h };     // nothing drawn
-  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
-}
+// contentBox — which pixels a frame actually draws on — lives in pixels.js, next to
+// the sprites it measures: this file crops with it, and the heart that appears when
+// you pet a creature is placed with it. One measurement, one home.
 
 export default function Pixel({ sprite, size = 48, label, className = '', frame = 'rows', fit = 'content' }) {
   if (!sprite) return null;
   const { w, h, palette } = sprite;
-  // The second frame indexes the same palette on the same canvas, so drawing it is
-  // the same work against a different set of rows. Anything without one — the star,
-  // the nest, the ball — falls back to its only frame.
-  const rows = (frame === 'alt' && sprite.alt) || sprite.rows;
+  // Every frame indexes the same palette on the same canvas, so drawing one is the
+  // same work against a different set of rows. Anything without the frame asked for —
+  // the star and the +1 have only the one — falls back to its first.
+  //
+  // This read `frame === 'alt' && sprite.alt` while there were only two frames, which
+  // quietly drew the open frame when asked for the happy one: a sprite that animated
+  // perfectly and showed nothing.
+  const rows = sprite[frame] || sprite.rows;
 
   const rects = [];
   rows.forEach((row, y) => {

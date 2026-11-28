@@ -7,24 +7,23 @@ import HatcheryPanel from './HatcheryPanel';
 import Pixel from './Pixel';
 import { supabase } from './supabase';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Plus, X, ChevronLeft, ChevronRight, MoreVertical, Check, Settings, Trash2, Repeat, Pencil, CornerDownRight, Download, Upload, LogOut, Smile, CalendarDays, Sparkles, ChevronDown, Trophy, RotateCcw, Store, BarChart3, Flame, Egg } from 'lucide-react';
+import { Plus, X, ChevronLeft, ChevronRight, Check, Settings, Trash2, Pencil, Download, Upload, LogOut, Smile, CalendarDays, Sparkles, ChevronDown, Store, BarChart3, Flame, Egg } from 'lucide-react';
 import { useTheme } from './ThemeProvider';
 import { useLang } from './i18n/LanguageProvider';
 import ProgressBar from './ProgressBar';
+import TaskRow from './TaskRow';
+import CalendarPicker from './CalendarPicker';
+import GoalDetail from './GoalDetail';
 import PasswordSetting from './PasswordSetting';
 import LanguagePicker from './LanguagePicker';
 import { GOAL_ICONS, GoalIcon, hasGoalIcon } from './goalIcons';
 import { genId } from './ids';
-import { toDateStr, fromDateStr, addDays, startOfWeek, daysInMonth, formatHeadline, formatShortDate, formatMonthYear } from './dates';
+import { toDateStr, fromDateStr, addDays, startOfWeek, formatHeadline, formatShortDate } from './dates';
 import { computeStreak } from './streak';
+import { ALL_DAYS, WEEKDAY_ORDER, MONTH_DAYS, defaultDay, sameTaskName, isMonthly, monthDaysOf, repeatsOn } from './schedule';
 import { spriteFor, MYSTERY_EGG, PIXEL_STAR, PIXEL_STAR_SMALL, PIXEL_PLUS_ONE } from './pixels';
-import { emptyGame, normalizeGame, totalCompleted, stars, buyEgg, openEgg, selectPet, feed, migrate, iconFor, pinIcon, clearIcon } from './game';
+import { emptyGame, normalizeGame, totalCompleted, stars, buyEgg, buyItem, openEgg, selectPet, feed, migrate, iconFor, pinIcon, clearIcon } from './game';
 
-// Goal colours are no longer stored on the goal: they come from the palette, so
-// they change with the theme instead of being frozen hex from whenever the goal
-// was created. A goal's slot is its position in the list, which is what makes the
-// first five goals read as goal-1..goal-5; `colorSlot` overrides that once you
-// cycle a goal's colour by hand, and a sixth goal wraps back to the first slot.
 // The picture you pinned, mirrored to this device.
 //
 // The pin lives in the `game` blob, which is exactly what the loading screen is waiting
@@ -44,64 +43,15 @@ const readBootIcon = () => {
   } catch (e) { return null; }
 };
 
+// Goal colours are no longer stored on the goal: they come from the palette, so
+// they change with the theme instead of being frozen hex from whenever the goal
+// was created. A goal's slot is its position in the list, which is what makes the
+// first five goals read as goal-1..goal-5; `colorSlot` overrides that once you
+// cycle a goal's colour by hand, and a sixth goal wraps back to the first slot.
 const GOAL_SLOTS = 5;
 const goalColorAt = (slot) => `var(--goal-${(((slot % GOAL_SLOTS) + GOAL_SLOTS) % GOAL_SLOTS) + 1})`;
 const NO_GOAL_ID = '__no_goal__';
 const NO_GOAL_COLOR = 'var(--muted)';
-const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
-const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Monday-first, values match JS Date.getDay()
-
-const defaultDay = () => ({ oneOff: [], completed: {}, removedRecurring: [] });
-
-// Two tasks are "the same activity" if their names match once trimmed and case-folded.
-// Deliberately not comparing time: laundry at 09:00 and laundry with no time are the
-// same thing done at different hours, and the hour still shows on each instance.
-const sameTaskName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
-const MONTH_DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
-
-// An absent `freq` means weekly, so templates stored before monthly existed need no
-// migration — they keep matching on `days` exactly as they did.
-const isMonthly = (r) => !!r && r.freq === 'monthly';
-const monthDaysOf = (r) => (r && r.monthDays && r.monthDays.length ? r.monthDays : [1]);
-
-// Takes t and the localised abbreviations so the summary reads naturally in both
-// languages — including the separator, which is 、rather than a comma in Chinese.
-const summarizeDays = (days, t, weekdayAbbr) => {
-  const d = days && days.length ? days : ALL_DAYS;
-  const set = new Set(d);
-  if (set.size === 7) return t('days.everyDay');
-  if (set.size === 5 && [1, 2, 3, 4, 5].every((x) => set.has(x))) return t('days.weekdays');
-  if (set.size === 2 && set.has(0) && set.has(6)) return t('days.weekends');
-  return WEEKDAY_ORDER
-    .filter((x) => set.has(x))
-    .map((x) => weekdayAbbr[WEEKDAY_ORDER.indexOf(x)])
-    .join(t('common.listSep'));
-};
-
-// "1st" reads better than "1" in English and needs the plural rules to get right;
-// languages that don't inflect ordinals get the bare number, and their `days.monthlyOn`
-// pattern supplies whatever marker they need (Chinese puts 日 after the list).
-const ordinalCache = new Map();
-const ordinal = (n, locale) => {
-  if (!String(locale).startsWith('en')) return String(n);
-  let pr = ordinalCache.get(locale);
-  if (!pr) { pr = new Intl.PluralRules(locale, { type: 'ordinal' }); ordinalCache.set(locale, pr); }
-  return `${n}${{ one: 'st', two: 'nd', few: 'rd' }[pr.select(n)] || 'th'}`;
-};
-
-// 31 is always the last day of the month, since shorter months clamp onto it, so it
-// reads better named than as a date most months don't have.
-const monthDayLabel = (n, t, locale) => (
-  n === 31 ? t('days.monthEnd') : t('days.dayOfMonth', { day: ordinal(n, locale) })
-);
-
-const summarizeRepeat = (r, t, weekdayAbbr, locale) => {
-  if (!isMonthly(r)) return summarizeDays(r.days, t, weekdayAbbr);
-  const list = [...monthDaysOf(r)].sort((a, b) => a - b)
-    .map((n) => monthDayLabel(n, t, locale))
-    .join(t('common.listSep'));
-  return t('days.monthlyOn', { days: list });
-};
 
 export default function Ledger() {
   const { themeId, setThemeId, themes } = useTheme();
@@ -150,7 +100,7 @@ export default function Ledger() {
     const readKey = async (key, attempts = 6) => {
       for (let i = 0; i < attempts; i++) {
         try {
-          const res = await storage.get(key, false);
+          const res = await storage.get(key);
           return { res, rateLimited: false };
         } catch (e) {
           const isRate = /rate limit/i.test((e && e.message) || '');
@@ -215,12 +165,13 @@ export default function Ledger() {
         setStorageError(t('error.loadFailed'));
         return;
       }
-      if (!storage || typeof storage.set !== 'function') {
-        setStorageError(t('error.storageUnavailable'));
-        return;
-      }
 
+      // Both, not just days. The game blob was replayed onto the screen and never
+      // re-sent, so the server kept the stale copy — another device saw the old pets —
+      // and the mirror, never cleared, replayed itself again on every launch until the
+      // next feed or purchase happened to write over it.
       if (replayDays) await daysBlob.flush();
+      if (replayGame) await gameBlob.flush();
     })();
   }, []);
 
@@ -238,14 +189,10 @@ export default function Ledger() {
       // A load failed; refuse to write so we can't overwrite unloaded data with a blank slate.
       return false;
     }
-    if (typeof window === 'undefined' || !storage || typeof storage.set !== 'function') {
-      reportStorageError(label, new Error(t('error.unavailableOnPage')));
-      return false;
-    }
     const attempts = 4;
     for (let i = 0; i < attempts; i++) {
       try {
-        const result = await storage.set(key, value, false);
+        const result = await storage.set(key, value);
         if (result === null || result === undefined) {
           reportStorageError(label, new Error(t('error.noConfirmation')));
           return false;
@@ -314,22 +261,10 @@ export default function Ledger() {
 
   const getTasksForDate = useCallback((dateStr) => {
     const day = days[dateStr] || defaultDay();
-    const dow = fromDateStr(dateStr).getDay();
-    const dom = fromDateStr(dateStr).getDate();
-    const lastDom = daysInMonth(dateStr);
+    // Its own schedule says whether it falls on this date (see schedule.js, where that
+    // rule can be tested); whether it was skipped today is recorded on the day.
     const recurringInstances = recurring
-      .filter((r) => {
-        if (r.createdDate > dateStr) return false;
-        if (r.endDate && dateStr > r.endDate) return false;
-        if (day.removedRecurring.includes(r.id)) return false;
-        if (isMonthly(r)) return monthDaysOf(r).some((n) => (
-          // A month with no such date falls back to its last day, so "the 31st" still
-          // happens in February instead of being silently skipped that month.
-          n === dom || (n > lastDom && dom === lastDom)
-        ));
-        const activeDays = r.days && r.days.length ? r.days : ALL_DAYS;
-        return activeDays.includes(dow);
-      })
+      .filter((r) => !day.removedRecurring.includes(r.id) && repeatsOn(r, dateStr))
       .map((r) => ({
         id: r.id, name: r.name, time: r.time, goalId: r.goalId,
         days: r.days || ALL_DAYS, freq: isMonthly(r) ? 'monthly' : 'weekly', monthDays: monthDaysOf(r),
@@ -365,6 +300,11 @@ export default function Ledger() {
     const index = goals.findIndex((x) => x.id === g.id);
     return goalColorAt(index < 0 ? 0 : index);
   };
+  // A goal as a component wants it: with its colour on it, since the stored goal no
+  // longer carries one. Three places hand goals down to components and each used to
+  // decorate them itself — the task row's chip was the one that forgot, and its dot
+  // painted nothing for any goal created after colours moved to the palette.
+  const withColor = (g) => (g ? { ...g, color: goalColor(g) } : g);
 
   const streak = useMemo(() => computeStreak(days, todayStr), [days, todayStr]);
 
@@ -472,7 +412,6 @@ export default function Ledger() {
     if (!wasComplete) launchStar(fromRect);
   };
 
-  // A goal is auto-marked done when it has no active repeating tasks and every
   // Nothing outstanding under this goal: no repeating task still running, and every
   // one-off ticked. A goal with no tasks at all counts as complete — there is nothing
   // left to do — which is what lets you record something you simply went and did
@@ -524,9 +463,11 @@ export default function Ledger() {
       message: t('account.signOutConfirm'),
       confirmLabel: t('account.signOut'),
       onConfirm: async () => {
-        // Day writes are debounced, so flush anything pending before the session goes
-        // away and the write would be rejected.
+        // Both debounced blobs, flushed before the session goes away and the write would
+        // be rejected. This used to flush only the days, so feeding a pet or buying
+        // something and then signing out inside the debounce lost it.
         if (daysBlob.pending()) await daysBlob.flush();
+        if (gameBlob.pending()) await gameBlob.flush();
         await supabase.auth.signOut();
       },
     });
@@ -646,6 +587,10 @@ export default function Ledger() {
       return { ...m, form: { ...m.form, [field]: [...cur, value] } };
     });
   };
+  // Most of the form's controls change a field or two and leave the rest. The updater
+  // form, so two changes in the same event cannot overwrite each other — this was
+  // spelled out nineteen times as a spread of the render-time `modal`.
+  const setForm = (patch) => setModal((m) => (m ? { ...m, form: { ...m.form, ...patch } } : m));
   const toggleFormDay = (dow) => toggleFormField('days', dow);
   const toggleFormMonthDay = (n) => toggleFormField('monthDays', n);
 
@@ -699,7 +644,11 @@ export default function Ledger() {
   const openExportModal = async () => {
     setShowExportModal(true);
     try {
-      const backup = { exportedAt: new Date().toISOString(), goals, recurring, presets, days: daysBlob.peek() };
+      // Every stored blob, including the hatchery. It was left out, which meant a
+      // backup restored onto a new account brought back every task and not one pet —
+      // and since stars are earned above a baseline that lives in the game blob, the
+      // new account then treated all that restored history as already spent.
+      const backup = { exportedAt: new Date().toISOString(), goals, recurring, presets, days: daysBlob.peek(), game: gameNow };
       setExportJson(JSON.stringify(backup, null, 2));
     } catch (e) {
       setExportJson(t('backup.exportFailed'));
@@ -750,6 +699,15 @@ export default function Ledger() {
             setDays(parsed.days);
             daysBlob.adopt(parsed.days);
             await daysBlob.flush();
+          }
+          // Only when the backup has one. A backup made before the hatchery was
+          // included has no `game` key, and restoring it must leave the pets you
+          // already have alone rather than replace them with nothing.
+          if (parsed.game && typeof parsed.game === 'object' && !Array.isArray(parsed.game)) {
+            const restored = normalizeGame(parsed.game);
+            setGame(restored);
+            gameBlob.adopt(restored);
+            await gameBlob.flush();
           }
           setImportStatus('');
           setImportText('');
@@ -1114,7 +1072,7 @@ export default function Ledger() {
                     task={task}
                     t={t}
                     locale={locale}
-                    goal={goalById(task.goalId)}
+                    goal={withColor(goalById(task.goalId))}
                     // Inside a goal section the heading already names the goal, so
                     // repeating it on every row is noise. The timed section mixes
                     // goals, so it keeps the chip.
@@ -1160,6 +1118,10 @@ export default function Ledger() {
             game={gameNow}
             total={completedTotal}
             onBuy={() => { const next = buyEgg(gameNow, completedTotal, genId()); if (next) saveGame(next); }}
+            /* One handler for everything in the catalogue, because the catalogue is
+               what decides what is in it. buyItem puts a slot item in its slot as
+               well, so a bought wallpaper is on the wall rather than in a drawer. */
+            onBuyItem={(itemId) => { const next = buyItem(gameNow, completedTotal, itemId); if (next) saveGame(next); }}
           />
         )}
 
@@ -1169,7 +1131,7 @@ export default function Ledger() {
                see report.js for why the report asks it rather than re-deriving schedules. */
             getTasks={getTasksForDate}
             isDone={(dateStr, taskId) => !!(days[dateStr] || defaultDay()).completed[taskId]}
-            goals={goals.map((g) => ({ ...g, color: goalColor(g) }))}
+            goals={goals.map(withColor)}
             presets={presets}
             todayStr={todayStr}
             locale={locale}
@@ -1252,7 +1214,12 @@ export default function Ledger() {
 
       {confirmDialog && (
         <div className="dt-modal-overlay" style={{ zIndex: 70 }} onClick={() => setConfirmDialog(null)}>
-          <div className="dt-modal-sheet" onClick={(e) => e.stopPropagation()}>
+          {/* An alertdialog: it interrupts to ask before something that cannot be
+              undone, which is the role's whole definition, and it is how assistive tech
+              knows to announce it and keep focus in it. It also names the thing for
+              anyone looking for it — it sits *over* the sheet that opened it but comes
+              before that sheet in the markup, so "the last dialog" is the wrong one. */}
+          <div className="dt-modal-sheet" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <div style={{ fontSize: 15, color: 'var(--ink)', marginBottom: 20, lineHeight: 1.4 }}>{confirmDialog.message}</div>
             <div className="dt-modal-actions">
               <button className="dt-btn-secondary" onClick={() => setConfirmDialog(null)}>{t('common.cancel')}</button>
@@ -1328,7 +1295,7 @@ export default function Ledger() {
                 className="dt-input"
                 placeholder={t('task.placeholder')}
                 value={modal.form.name}
-                onChange={(e) => setModal({ ...modal, form: { ...modal.form, name: e.target.value } })}
+                onChange={(e) => setForm({ name: e.target.value })}
               />
             </div>
 
@@ -1339,11 +1306,11 @@ export default function Ledger() {
                   <div className="dt-segmented">
                     <button
                       className={`dt-segmented-btn ${!modal.form.repeats ? 'active' : ''}`}
-                      onClick={() => setModal({ ...modal, form: { ...modal.form, repeats: false } })}
+                      onClick={() => setForm({ repeats: false })}
                     >{modal.presetMode ? t('task.oneOff') : t('task.justToday')}</button>
                     <button
                       className={`dt-segmented-btn ${modal.form.repeats ? 'active' : ''}`}
-                      onClick={() => setModal({ ...modal, form: { ...modal.form, repeats: true } })}
+                      onClick={() => setForm({ repeats: true })}
                     >{modal.presetMode ? t('task.repeated') : t('task.repeats')}</button>
                   </div>
                 ) : (
@@ -1362,7 +1329,7 @@ export default function Ledger() {
                     <button
                       key={fq}
                       className={`dt-segmented-btn ${modal.form.freq === fq ? 'active' : ''}`}
-                      onClick={() => setModal({ ...modal, form: { ...modal.form, freq: fq } })}
+                      onClick={() => setForm({ freq: fq })}
                     >{t(fq === 'weekly' ? 'task.freqWeekly' : 'task.freqMonthly')}</button>
                   ))}
                 </div>
@@ -1384,9 +1351,9 @@ export default function Ledger() {
                 ) : (
                   <>
                     <div className="dt-preset-row">
-                      <button className="dt-preset-btn" onClick={() => setModal({ ...modal, form: { ...modal.form, days: [...ALL_DAYS] } })}>{t('days.everyDay')}</button>
-                      <button className="dt-preset-btn" onClick={() => setModal({ ...modal, form: { ...modal.form, days: [1, 2, 3, 4, 5] } })}>{t('days.weekdays')}</button>
-                      <button className="dt-preset-btn" onClick={() => setModal({ ...modal, form: { ...modal.form, days: [0, 6] } })}>{t('days.weekends')}</button>
+                      <button className="dt-preset-btn" onClick={() => setForm({ days: [...ALL_DAYS] })}>{t('days.everyDay')}</button>
+                      <button className="dt-preset-btn" onClick={() => setForm({ days: [1, 2, 3, 4, 5] })}>{t('days.weekdays')}</button>
+                      <button className="dt-preset-btn" onClick={() => setForm({ days: [0, 6] })}>{t('days.weekends')}</button>
                     </div>
                     <div className="dt-day-chips">
                       {WEEKDAY_ORDER.map((dow, i) => (
@@ -1417,10 +1384,10 @@ export default function Ledger() {
                         className="dt-input"
                         style={{ flex: 1 }}
                         value={modal.form.startDate}
-                        onChange={(e) => setModal({ ...modal, form: { ...modal.form, startDate: e.target.value } })}
+                        onChange={(e) => setForm({ startDate: e.target.value })}
                       />
                       {modal.form.startDate && (
-                        <button className="dt-icon-btn" onClick={() => setModal({ ...modal, form: { ...modal.form, startDate: '' } })}><X size={14} /></button>
+                        <button className="dt-icon-btn" onClick={() => setForm({ startDate: '' })}><X size={14} /></button>
                       )}
                     </div>
                   </div>
@@ -1432,10 +1399,10 @@ export default function Ledger() {
                         className="dt-input"
                         style={{ flex: 1 }}
                         value={modal.form.endDate}
-                        onChange={(e) => setModal({ ...modal, form: { ...modal.form, endDate: e.target.value } })}
+                        onChange={(e) => setForm({ endDate: e.target.value })}
                       />
                       {modal.form.endDate && (
-                        <button className="dt-icon-btn" onClick={() => setModal({ ...modal, form: { ...modal.form, endDate: '' } })}><X size={14} /></button>
+                        <button className="dt-icon-btn" onClick={() => setForm({ endDate: '' })}><X size={14} /></button>
                       )}
                     </div>
                   </div>
@@ -1449,11 +1416,11 @@ export default function Ledger() {
               <div className="dt-segmented" style={{ marginBottom: modal.form.hasTime ? 10 : 0 }}>
                 <button
                   className={`dt-segmented-btn ${!modal.form.hasTime ? 'active' : ''}`}
-                  onClick={() => setModal({ ...modal, form: { ...modal.form, hasTime: false } })}
+                  onClick={() => setForm({ hasTime: false })}
                 >{t('task.anyTime')}</button>
                 <button
                   className={`dt-segmented-btn ${modal.form.hasTime ? 'active' : ''}`}
-                  onClick={() => setModal({ ...modal, form: { ...modal.form, hasTime: true } })}
+                  onClick={() => setForm({ hasTime: true })}
                 >{t('task.setTime')}</button>
               </div>
               {modal.form.hasTime && (
@@ -1461,7 +1428,7 @@ export default function Ledger() {
                   type="time"
                   className="dt-input"
                   value={modal.form.time}
-                  onChange={(e) => setModal({ ...modal, form: { ...modal.form, time: e.target.value } })}
+                  onChange={(e) => setForm({ time: e.target.value })}
                 />
               )}
             </div>
@@ -1471,7 +1438,7 @@ export default function Ledger() {
               <div className="dt-goal-picker">
                 <div
                   className={`dt-goal-option ${modal.form.goalId === null ? 'active' : ''}`}
-                  onClick={() => setModal({ ...modal, form: { ...modal.form, goalId: null } })}
+                  onClick={() => setForm({ goalId: null })}
                 >{t('common.others')}</div>
                 {/* An achieved goal takes no new work. It stays selectable only when the
                     task being edited already belongs to it, so editing can't silently
@@ -1482,7 +1449,7 @@ export default function Ledger() {
                     <div
                       key={g.id}
                       className={`dt-goal-option ${picked ? 'active' : ''}`}
-                      onClick={() => setModal({ ...modal, form: { ...modal.form, goalId: g.id } })}
+                      onClick={() => setForm({ goalId: g.id })}
                     >
                       {hasGoalIcon(g.icon) ? (
                         <GoalIcon icon={g.icon} size={12} color={picked ? 'var(--bg)' : goalColor(g)} />
@@ -1504,7 +1471,7 @@ export default function Ledger() {
                     <div
                       key={p.id}
                       className="dt-goal-option"
-                      onClick={() => setModal({ ...modal, form: { ...modal.form, name: p.name, hasTime: !!p.time, time: p.time || modal.form.time, carryOver: !!p.carryOver } })}
+                      onClick={() => setForm({ name: p.name, hasTime: !!p.time, time: p.time || modal.form.time, carryOver: !!p.carryOver })}
                     >
                       {p.name}{p.time ? ` · ${p.time}` : ''}
                     </div>
@@ -1518,7 +1485,7 @@ export default function Ledger() {
                 <input
                   type="checkbox"
                   checked={modal.form.carryOver}
-                  onChange={(e) => setModal({ ...modal, form: { ...modal.form, carryOver: e.target.checked } })}
+                  onChange={(e) => setForm({ carryOver: e.target.checked })}
                 />
                 {t('task.keepUntilComplete')}
               </label>
@@ -1529,7 +1496,7 @@ export default function Ledger() {
                 <input
                   type="checkbox"
                   checked={modal.form.saveAsPreset}
-                  onChange={(e) => setModal({ ...modal, form: { ...modal.form, saveAsPreset: e.target.checked } })}
+                  onChange={(e) => setForm({ saveAsPreset: e.target.checked })}
                 />
                 {t('task.saveAsPreset', { goal: modal.form.goalId ? goalById(modal.form.goalId)?.name : t('common.others') })}
               </label>
@@ -1753,7 +1720,7 @@ export default function Ledger() {
                 /* Keyed by goal so the expanded-history state starts fresh when you
                    switch goals, instead of carrying one goal's open rows into another. */
                 key={manageGoalId}
-                goal={manageGoalId === NO_GOAL_ID ? { id: null, name: t('common.others'), color: NO_GOAL_COLOR } : { ...goalById(manageGoalId), color: goalColor(goalById(manageGoalId)) }}
+                goal={manageGoalId === NO_GOAL_ID ? { id: null, name: t('common.others'), color: NO_GOAL_COLOR } : withColor(goalById(manageGoalId))}
                 isNoGoal={manageGoalId === NO_GOAL_ID}
                 t={t}
                 locale={locale}
@@ -1802,309 +1769,6 @@ export default function Ledger() {
             )}
           </div>
         </div>
-      )}
-    </div>
-  );
-}
-
-function CalendarPicker({ selectedDateStr, todayStr, locale, t, weekdayLetters, onSelect, onClose }) {
-  const [viewMonth, setViewMonth] = useState(() => {
-    const d = fromDateStr(selectedDateStr);
-    return new Date(d.getFullYear(), d.getMonth(), 1);
-  });
-
-  const gridStart = startOfWeek(viewMonth);
-  const cells = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
-
-  const shiftMonth = (n) => setViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() + n, 1));
-
-  return (
-    <div className="dt-calendar-overlay" onClick={onClose}>
-      <div className="dt-calendar-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="dt-cal-header">
-          <div className="dt-cal-month">{formatMonthYear(viewMonth, locale)}</div>
-          <div className="dt-cal-nav">
-            <button className="dt-cal-arrow" onClick={() => shiftMonth(-1)}><ChevronLeft size={20} /></button>
-            <button className="dt-cal-arrow" onClick={() => shiftMonth(1)}><ChevronRight size={20} /></button>
-            <button className="dt-cal-today-link" onClick={() => onSelect(todayStr)}>{t('common.today')}</button>
-          </div>
-        </div>
-        <div className="dt-cal-weekdays">
-          {weekdayLetters.map((l, i) => <div key={i} className="dt-cal-weekday">{l}</div>)}
-        </div>
-        <div className="dt-cal-grid">
-          {cells.map((cell) => {
-            const ds = toDateStr(cell);
-            const outside = cell.getMonth() !== viewMonth.getMonth();
-            const isToday = ds === todayStr;
-            const isSelected = ds === selectedDateStr;
-            return (
-              <button
-                key={ds}
-                className={`dt-cal-cell ${outside ? 'outside' : ''} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''}`}
-                onClick={() => onSelect(ds)}
-              >
-                {cell.getDate()}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function GoalDetail({
-  goal, isNoGoal, goalKind, achievedDate, canAchieve, onSetKind, onAchieve, onReopen,
-  todayStr, t, locale, weekdayAbbr, recurringTasks, dayTaskRows, presetTasks, findMatchingPreset, onTogglePresetForTask, onToggleTaskComplete,
-  onAddPresetToToday, presetIsOnToday,
-  openMenuTaskId, onToggleRowMenu, onCloseRowMenu, onEditTaskInstance, onDeleteTaskInstance,
-  editingGoalId, editingGoalName, setEditingGoalName,
-  onBack, onCycleColor, onStartRename, onCommitRename, onCancelRename,
-  onEditRecurring, onDeleteRecurring,
-  onEditPreset, onDeletePreset, onAddPreset,
-}) {
-  const shortDate = (ds) => formatShortDate(fromDateStr(ds), locale);
-  const [openGroups, setOpenGroups] = useState({});
-  const toggleGroup = (key) => setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
-
-  // Every time a task ran, folded into one row per activity. dayTaskRows arrives sorted
-  // newest first, so insertion order already puts the most recent group at the top and
-  // each group's own instances in date order — no second sort needed.
-  const historyGroups = [];
-  const groupIndex = new Map();
-  dayTaskRows.forEach((row) => {
-    const key = String(row.name || '').trim().toLowerCase();
-    if (!groupIndex.has(key)) {
-      groupIndex.set(key, historyGroups.length);
-      historyGroups.push({ key, name: row.name, rows: [] });
-    }
-    historyGroups[groupIndex.get(key)].rows.push(row);
-  });
-
-  return (
-    <div>
-      <div className="dt-goal-detail-head">
-        <button className="dt-icon-btn" onClick={onBack}><ChevronLeft size={20} /></button>
-        {isNoGoal ? (
-          <span className="dt-goal-badge-btn" style={{ background: goal.color }} />
-        ) : (
-          <button className="dt-goal-badge-btn" style={{ background: goal.color }} onClick={onCycleColor} title={t('manage.changeColour')}>
-            <GoalIcon icon={goal.icon} size={14} color="currentColor" />
-          </button>
-        )}
-        {!isNoGoal && editingGoalId === goal.id ? (
-          <input
-            autoFocus
-            className="dt-goal-name-input"
-            style={{ fontSize: 17, fontFamily: 'var(--font-display)', fontWeight: 600 }}
-            value={editingGoalName}
-            onChange={(e) => setEditingGoalName(e.target.value)}
-            onBlur={onCommitRename}
-            onKeyDown={(e) => { if (e.key === 'Enter') onCommitRename(); if (e.key === 'Escape') onCancelRename(); }}
-          />
-        ) : (
-          <div
-            className="dt-goal-detail-name"
-            style={{ cursor: isNoGoal ? 'default' : 'pointer' }}
-            onClick={isNoGoal ? undefined : onStartRename}
-          >{goal.name}</div>
-        )}
-        {achievedDate && <span className="dt-done-badge"><Check size={10} strokeWidth={3} /> {t('goal.achieved')}</span>}
-      </div>
-
-      {!isNoGoal && (
-        <>
-          <div className="dt-segmented">
-            {['ongoing', 'project'].map((k) => (
-              <button
-                key={k}
-                className={`dt-segmented-btn ${goalKind === k ? 'active' : ''}`}
-                onClick={() => onSetKind(k)}
-              >{t(k === 'ongoing' ? 'goal.kindOngoing' : 'goal.kindProject')}</button>
-            ))}
-          </div>
-          <div className="dt-kind-hint">{t('goal.kindHint')}</div>
-
-          {/* Achieving is gated on there being nothing outstanding, so this is an
-              offer that appears rather than a button you can press at any time. */}
-          {canAchieve && (
-            <button className="dt-achieve-prompt" onClick={onAchieve}>
-              <Sparkles size={16} color="var(--accent)" />
-              {t('goal.stepsDone')}
-            </button>
-          )}
-          {achievedDate && (
-            <div className="dt-achieved-banner">
-              <Trophy size={16} color="var(--accent)" />
-              <span className="when">{t('goal.achievedOn', { date: formatShortDate(fromDateStr(achievedDate), locale) })}</span>
-              <button className="dt-preset-btn" style={{ marginLeft: 'auto', flex: 'none', padding: '6px 10px' }} onClick={onReopen}>
-                <RotateCcw size={13} /> {t('goal.reopen')}
-              </button>
-            </div>
-          )}
-        </>
-      )}
-
-      <div className="dt-section-label" style={{ margin: '0 0 8px' }}>{t('manage.repeatedSection')}</div>
-      {recurringTasks.length === 0 && <div className="dt-empty-manage" style={{ padding: '8px 0' }}>{t('common.noneYet')}</div>}
-      {recurringTasks.map((r) => (
-        <div key={r.id} className="dt-recurring-row">
-          <div className="dt-recurring-top">
-            <div className="dt-recurring-name">{r.name}</div>
-            <div className="dt-recurring-actions">
-              <button className="dt-icon-btn" onClick={() => onEditRecurring(r)}><Pencil size={15} /></button>
-              <button className="dt-icon-btn" onClick={() => onDeleteRecurring(r.id)}><Trash2 size={15} /></button>
-            </div>
-          </div>
-          <div className="dt-recurring-meta">
-            <span>{summarizeRepeat(r, t, weekdayAbbr, locale)}</span>
-            {r.time && <span className="dt-time-badge">{r.time}</span>}
-            {r.createdDate > todayStr && <span>from {shortDate(r.createdDate)}</span>}
-            {r.endDate && <span>until {shortDate(r.endDate)}</span>}
-          </div>
-        </div>
-      ))}
-
-      {/* Presets are templates, so they stay listed however often they are used — the
-          old screen hid a preset as soon as a day row matched it, which made the thing
-          you reach for most often the one thing you could not see. */}
-      <div className="dt-section-label">{t('manage.readyToAdd')}</div>
-      {presetTasks.length === 0 && <div className="dt-empty-manage" style={{ padding: '8px 0' }}>{t('common.noneYet')}</div>}
-      {presetTasks.map((p) => {
-        const onToday = presetIsOnToday(p);
-        return (
-          <div key={p.id} className="dt-template-row">
-            <div className="dt-template-row-main">
-              <div className="dt-template-row-name">{p.name}</div>
-              {p.time && <span className="dt-time-badge">{p.time}</span>}
-            </div>
-            <button
-              className={`dt-add-today-btn ${onToday ? 'on' : ''}`}
-              disabled={onToday}
-              onClick={() => onAddPresetToToday(p)}
-            >
-              {onToday ? <><Check size={13} strokeWidth={3} /> {t('manage.onToday')}</> : <><Plus size={13} /> {t('manage.addToToday')}</>}
-            </button>
-            <button className="dt-icon-btn" onClick={() => onEditPreset(p)}><Pencil size={15} /></button>
-            <button className="dt-icon-btn" onClick={() => onDeletePreset(p.id)}><Trash2 size={15} /></button>
-          </div>
-        );
-      })}
-
-      {/* A log of days a thing happened, not a to-do list: no strike-through, because
-          "Laundry, crossed out" reads as finished forever when it is due again next week. */}
-      <div className="dt-section-label">{t('manage.history')}</div>
-      {historyGroups.length === 0 && <div className="dt-empty-manage" style={{ padding: '8px 0' }}>{t('common.noneYet')}</div>}
-      {historyGroups.map((group) => {
-        const notDone = group.rows.filter((row) => !row.completed).length;
-        const single = group.rows.length === 1;
-        const open = single || !!openGroups[group.key];
-
-        const instanceRow = (row) => {
-          const isPreset = !!findMatchingPreset(row);
-          const menuKey = `${row.dateStr}-${row.id}`;
-          return (
-            <div key={menuKey} className={`dt-history-instance ${single ? 'flat' : ''}`} style={{ position: 'relative' }}>
-              <div className={`dt-checkbox ${row.completed ? 'checked' : ''}`} style={{ width: 18, height: 18 }} onClick={() => onToggleTaskComplete(row)}>
-                {row.completed && <Check size={11} color="currentColor" strokeWidth={3} />}
-              </div>
-              {single && <div className="dt-history-instance-name">{row.name}</div>}
-              <span className="dt-history-when">{shortDate(row.dateStr)}</span>
-              {row.time && <span className="dt-time-badge">{row.time}</span>}
-              {!row.completed && <span className="dt-notdone-chip">{t('manage.notDone')}</span>}
-              <button className="dt-menu-btn" style={{ marginLeft: 'auto' }} onClick={() => onToggleRowMenu(menuKey)}><MoreVertical size={16} /></button>
-              {openMenuTaskId === menuKey && (
-                <>
-                  <div className="dt-menu-overlay" onClick={onCloseRowMenu} />
-                  <div className="dt-menu">
-                    <button className="dt-menu-item" onClick={() => onEditTaskInstance(row)}>{t('common.edit')}</button>
-                    <button className="dt-menu-item" onClick={() => { onTogglePresetForTask(row); onCloseRowMenu(); }}>
-                      {t(isPreset ? 'manage.unmakePreset' : 'manage.makePreset')}
-                    </button>
-                    <button className="dt-menu-item danger" onClick={() => onDeleteTaskInstance(row)}>{t('common.delete')}</button>
-                  </div>
-                </>
-              )}
-            </div>
-          );
-        };
-
-        // One instance needs no folding, so it renders as a plain dated row.
-        if (single) return <div key={group.key} className="dt-history-group">{instanceRow(group.rows[0])}</div>;
-
-        return (
-          <div key={group.key} className="dt-history-group">
-            <button className="dt-history-header" onClick={() => toggleGroup(group.key)}>
-              <ChevronDown size={14} style={{ transform: open ? 'none' : 'rotate(-90deg)', flexShrink: 0 }} />
-              <span className="dt-history-name">{group.name}</span>
-              <span className="dt-history-summary">
-                {t('manage.historySummary', { n: group.rows.length, date: shortDate(group.rows[0].dateStr) })}
-                {notDone > 0 && <span className="sep"> · {t('manage.notDoneCount', { n: notDone })}</span>}
-              </span>
-            </button>
-            {open && group.rows.map(instanceRow)}
-          </div>
-        );
-      })}
-
-      {achievedDate ? (
-        <div className="dt-hint" style={{ margin: '14px 0 0' }}>{t('goal.lockedHint')}</div>
-      ) : (
-        <button className="dt-preset-btn" style={{ width: '100%', marginTop: 14, padding: '10px' }} onClick={onAddPreset}>
-          <Plus size={14} /> {t('manage.addTask')}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function TaskRow({ task, goal, completed, hideGoal, t, locale, menuOpen, onToggleMenu, onCloseMenu, onToggleComplete, onEdit, onSkipToday, onStopRepeating, onDelete }) {
-  const boxRef = useRef(null);
-  // The star flies from the checkbox whichever half of the row you tapped — the box is
-  // the thing you just filled in, so it reads as the source wherever the finger landed.
-  const toggle = () => onToggleComplete(boxRef.current ? boxRef.current.getBoundingClientRect() : null);
-
-  return (
-    <div className="dt-task-row">
-      {/* The tick inherits currentColor from .dt-checkbox so it stays legible on
-          whatever the theme uses for a filled control. */}
-      <div ref={boxRef} className={`dt-checkbox ${completed ? 'checked' : ''}`} onClick={toggle}>
-        {completed && <Check size={13} color="currentColor" strokeWidth={3} />}
-      </div>
-      <div className="dt-task-main" onClick={toggle}>
-        <div className={`dt-task-name ${completed ? 'done' : ''}`}>{task.name}</div>
-        <div className="dt-task-meta">
-          {task.time && <span className="dt-time-badge">{task.time}</span>}
-          {goal && !hideGoal && (
-            <span className="dt-goal-chip">
-              {hasGoalIcon(goal.icon)
-                ? <GoalIcon icon={goal.icon} size={11} color={goal.color} />
-                : <span className="dt-goal-chip-dot" style={{ background: goal.color }} />}
-              {goal.name}
-            </span>
-          )}
-          {task.isRecurring && <Repeat size={11} className="dt-repeat-icon" />}
-          {task.carryOver && <CornerDownRight size={11} className="dt-repeat-icon" />}
-          {task.carriedFrom && <span className="dt-meta-note">{t('task.carriedFrom', { date: formatShortDate(fromDateStr(task.carriedFrom), locale) })}</span>}
-        </div>
-      </div>
-      <button className="dt-menu-btn" onClick={onToggleMenu}><MoreVertical size={18} /></button>
-      {menuOpen && (
-        <>
-          <div className="dt-menu-overlay" onClick={onCloseMenu} />
-          <div className="dt-menu">
-            <button className="dt-menu-item" onClick={onEdit}>{t('common.edit')}</button>
-            {task.isRecurring ? (
-              <>
-                <button className="dt-menu-item" onClick={onSkipToday}>{t('task.skipToday')}</button>
-                <button className="dt-menu-item danger" onClick={onStopRepeating}>{t('task.stopRepeating')}</button>
-              </>
-            ) : (
-              <button className="dt-menu-item danger" onClick={onDelete}>{t('common.delete')}</button>
-            )}
-          </div>
-        </>
       )}
     </div>
   );
