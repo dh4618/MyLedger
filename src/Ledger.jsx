@@ -20,11 +20,6 @@ import { computeStreak } from './streak';
 import { spriteFor, MYSTERY_EGG, PIXEL_STAR, PIXEL_STAR_SMALL, PIXEL_PLUS_ONE } from './pixels';
 import { emptyGame, normalizeGame, totalCompleted, stars, buyEgg, buyItem, openEgg, selectPet, feed, migrate, iconFor, pinIcon, clearIcon } from './game';
 
-// Goal colours are no longer stored on the goal: they come from the palette, so
-// they change with the theme instead of being frozen hex from whenever the goal
-// was created. A goal's slot is its position in the list, which is what makes the
-// first five goals read as goal-1..goal-5; `colorSlot` overrides that once you
-// cycle a goal's colour by hand, and a sixth goal wraps back to the first slot.
 // The picture you pinned, mirrored to this device.
 //
 // The pin lives in the `game` blob, which is exactly what the loading screen is waiting
@@ -44,6 +39,11 @@ const readBootIcon = () => {
   } catch (e) { return null; }
 };
 
+// Goal colours are no longer stored on the goal: they come from the palette, so
+// they change with the theme instead of being frozen hex from whenever the goal
+// was created. A goal's slot is its position in the list, which is what makes the
+// first five goals read as goal-1..goal-5; `colorSlot` overrides that once you
+// cycle a goal's colour by hand, and a sixth goal wraps back to the first slot.
 const GOAL_SLOTS = 5;
 const goalColorAt = (slot) => `var(--goal-${(((slot % GOAL_SLOTS) + GOAL_SLOTS) % GOAL_SLOTS) + 1})`;
 const NO_GOAL_ID = '__no_goal__';
@@ -150,7 +150,7 @@ export default function Ledger() {
     const readKey = async (key, attempts = 6) => {
       for (let i = 0; i < attempts; i++) {
         try {
-          const res = await storage.get(key, false);
+          const res = await storage.get(key);
           return { res, rateLimited: false };
         } catch (e) {
           const isRate = /rate limit/i.test((e && e.message) || '');
@@ -215,12 +215,13 @@ export default function Ledger() {
         setStorageError(t('error.loadFailed'));
         return;
       }
-      if (!storage || typeof storage.set !== 'function') {
-        setStorageError(t('error.storageUnavailable'));
-        return;
-      }
 
+      // Both, not just days. The game blob was replayed onto the screen and never
+      // re-sent, so the server kept the stale copy — another device saw the old pets —
+      // and the mirror, never cleared, replayed itself again on every launch until the
+      // next feed or purchase happened to write over it.
       if (replayDays) await daysBlob.flush();
+      if (replayGame) await gameBlob.flush();
     })();
   }, []);
 
@@ -238,14 +239,10 @@ export default function Ledger() {
       // A load failed; refuse to write so we can't overwrite unloaded data with a blank slate.
       return false;
     }
-    if (typeof window === 'undefined' || !storage || typeof storage.set !== 'function') {
-      reportStorageError(label, new Error(t('error.unavailableOnPage')));
-      return false;
-    }
     const attempts = 4;
     for (let i = 0; i < attempts; i++) {
       try {
-        const result = await storage.set(key, value, false);
+        const result = await storage.set(key, value);
         if (result === null || result === undefined) {
           reportStorageError(label, new Error(t('error.noConfirmation')));
           return false;
@@ -365,6 +362,11 @@ export default function Ledger() {
     const index = goals.findIndex((x) => x.id === g.id);
     return goalColorAt(index < 0 ? 0 : index);
   };
+  // A goal as a component wants it: with its colour on it, since the stored goal no
+  // longer carries one. Three places hand goals down to components and each used to
+  // decorate them itself — the task row's chip was the one that forgot, and its dot
+  // painted nothing for any goal created after colours moved to the palette.
+  const withColor = (g) => (g ? { ...g, color: goalColor(g) } : g);
 
   const streak = useMemo(() => computeStreak(days, todayStr), [days, todayStr]);
 
@@ -472,7 +474,6 @@ export default function Ledger() {
     if (!wasComplete) launchStar(fromRect);
   };
 
-  // A goal is auto-marked done when it has no active repeating tasks and every
   // Nothing outstanding under this goal: no repeating task still running, and every
   // one-off ticked. A goal with no tasks at all counts as complete — there is nothing
   // left to do — which is what lets you record something you simply went and did
@@ -524,9 +525,11 @@ export default function Ledger() {
       message: t('account.signOutConfirm'),
       confirmLabel: t('account.signOut'),
       onConfirm: async () => {
-        // Day writes are debounced, so flush anything pending before the session goes
-        // away and the write would be rejected.
+        // Both debounced blobs, flushed before the session goes away and the write would
+        // be rejected. This used to flush only the days, so feeding a pet or buying
+        // something and then signing out inside the debounce lost it.
         if (daysBlob.pending()) await daysBlob.flush();
+        if (gameBlob.pending()) await gameBlob.flush();
         await supabase.auth.signOut();
       },
     });
@@ -699,7 +702,11 @@ export default function Ledger() {
   const openExportModal = async () => {
     setShowExportModal(true);
     try {
-      const backup = { exportedAt: new Date().toISOString(), goals, recurring, presets, days: daysBlob.peek() };
+      // Every stored blob, including the hatchery. It was left out, which meant a
+      // backup restored onto a new account brought back every task and not one pet —
+      // and since stars are earned above a baseline that lives in the game blob, the
+      // new account then treated all that restored history as already spent.
+      const backup = { exportedAt: new Date().toISOString(), goals, recurring, presets, days: daysBlob.peek(), game: gameNow };
       setExportJson(JSON.stringify(backup, null, 2));
     } catch (e) {
       setExportJson(t('backup.exportFailed'));
@@ -750,6 +757,15 @@ export default function Ledger() {
             setDays(parsed.days);
             daysBlob.adopt(parsed.days);
             await daysBlob.flush();
+          }
+          // Only when the backup has one. A backup made before the hatchery was
+          // included has no `game` key, and restoring it must leave the pets you
+          // already have alone rather than replace them with nothing.
+          if (parsed.game && typeof parsed.game === 'object' && !Array.isArray(parsed.game)) {
+            const restored = normalizeGame(parsed.game);
+            setGame(restored);
+            gameBlob.adopt(restored);
+            await gameBlob.flush();
           }
           setImportStatus('');
           setImportText('');
@@ -1114,7 +1130,7 @@ export default function Ledger() {
                     task={task}
                     t={t}
                     locale={locale}
-                    goal={goalById(task.goalId)}
+                    goal={withColor(goalById(task.goalId))}
                     // Inside a goal section the heading already names the goal, so
                     // repeating it on every row is noise. The timed section mixes
                     // goals, so it keeps the chip.
@@ -1173,7 +1189,7 @@ export default function Ledger() {
                see report.js for why the report asks it rather than re-deriving schedules. */
             getTasks={getTasksForDate}
             isDone={(dateStr, taskId) => !!(days[dateStr] || defaultDay()).completed[taskId]}
-            goals={goals.map((g) => ({ ...g, color: goalColor(g) }))}
+            goals={goals.map(withColor)}
             presets={presets}
             todayStr={todayStr}
             locale={locale}
@@ -1256,7 +1272,12 @@ export default function Ledger() {
 
       {confirmDialog && (
         <div className="dt-modal-overlay" style={{ zIndex: 70 }} onClick={() => setConfirmDialog(null)}>
-          <div className="dt-modal-sheet" onClick={(e) => e.stopPropagation()}>
+          {/* An alertdialog: it interrupts to ask before something that cannot be
+              undone, which is the role's whole definition, and it is how assistive tech
+              knows to announce it and keep focus in it. It also names the thing for
+              anyone looking for it — it sits *over* the sheet that opened it but comes
+              before that sheet in the markup, so "the last dialog" is the wrong one. */}
+          <div className="dt-modal-sheet" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <div style={{ fontSize: 15, color: 'var(--ink)', marginBottom: 20, lineHeight: 1.4 }}>{confirmDialog.message}</div>
             <div className="dt-modal-actions">
               <button className="dt-btn-secondary" onClick={() => setConfirmDialog(null)}>{t('common.cancel')}</button>
@@ -1757,7 +1778,7 @@ export default function Ledger() {
                 /* Keyed by goal so the expanded-history state starts fresh when you
                    switch goals, instead of carrying one goal's open rows into another. */
                 key={manageGoalId}
-                goal={manageGoalId === NO_GOAL_ID ? { id: null, name: t('common.others'), color: NO_GOAL_COLOR } : { ...goalById(manageGoalId), color: goalColor(goalById(manageGoalId)) }}
+                goal={manageGoalId === NO_GOAL_ID ? { id: null, name: t('common.others'), color: NO_GOAL_COLOR } : withColor(goalById(manageGoalId))}
                 isNoGoal={manageGoalId === NO_GOAL_ID}
                 t={t}
                 locale={locale}
@@ -1964,8 +1985,8 @@ function GoalDetail({
           <div className="dt-recurring-meta">
             <span>{summarizeRepeat(r, t, weekdayAbbr, locale)}</span>
             {r.time && <span className="dt-time-badge">{r.time}</span>}
-            {r.createdDate > todayStr && <span>from {shortDate(r.createdDate)}</span>}
-            {r.endDate && <span>until {shortDate(r.endDate)}</span>}
+            {r.createdDate > todayStr && <span>{t('manage.fromDate', { date: shortDate(r.createdDate) })}</span>}
+            {r.endDate && <span>{t('manage.untilDate', { date: shortDate(r.endDate) })}</span>}
           </div>
         </div>
       ))}

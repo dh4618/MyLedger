@@ -48,6 +48,32 @@ frontend code; those bypass RLS entirely.
 npm run dev
 ```
 
+### Tests
+
+```bash
+npm test                 # the rules: the hatchery, the room's catalogue, the sprites
+npm run test:browser     # the app itself, in a real browser
+npm run test:browser -- room   # only the browser suites whose name contains "room"
+```
+
+`npm test` is plain Node with no dependencies, and runs in a couple of seconds. It covers
+everything in `src/game.js`, `src/items.js` and `src/pixels.js` — the parts with no React
+in them, which is where most of the rules live.
+
+`npm run test:browser` drives the real app in Chromium: the day page, the hatchery, the
+room, the store, the star flight, every theme, both languages, and whether what you have
+survives a backup, a sign-out and the app being closed mid-write. It needs a browser for
+Playwright, once per machine:
+
+```bash
+npx playwright install chromium
+```
+
+It needs nothing else. Each suite starts its own dev server and answers the app's
+Supabase traffic from an in-memory table, with mock credentials passed through the
+environment — which Vite ranks above any `.env` on disk, so a test run can never reach a
+real project even on a machine that has one configured.
+
 ### 5. Set a password (first run only)
 
 Sign-in is **email + password**. Nothing else is required — no SMTP provider, no email
@@ -740,8 +766,11 @@ The storage keys and data shapes are identical, so it transfers as-is.
   `game` — neither needed a schema change. **Anything added here also has to go into
   Export and Restore** (`openExportModal` and the restore path in `Ledger.jsx`), or a restore
   silently wipes it.
-- `src/storage.js` is the only file that knows about Supabase. Swapping to a different
-  backend later means rewriting that one file.
+- `src/storage.js` is the only file that reads or writes data, and so the only one that
+  knows about the `kv` table. Swapping to a different store later means rewriting that one
+  file. Signing in and out is a separate concern and talks to Supabase's auth directly,
+  from where it happens: `Auth.jsx`, `PasswordSetting.jsx`, sign-out in `Ledger.jsx`, and
+  `usePersistedPreference.js`, which waits for a session before syncing a preference.
 - **Tap-at-a-time writes are debounced, so they need a write-ahead copy.** Day and hatchery
   writes batch for 600ms before going to the network, which leaves a window where a change
   exists only in memory. An installed iOS web app is very good at closing inside that

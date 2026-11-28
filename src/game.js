@@ -41,10 +41,10 @@ export const emptyGame = () => ({
   spent: 0,
   eggs: [],       // { id, species: null until opened, progress }
   creatures: [],  // { id, species, progress }
-  activeId: null, // the one egg or creature you are raising, and the one food goes to
-  // The picture pinned as the app's icon: { species, stage }, or null to follow
-  // whatever is being raised. The only genuinely new state the album needs — which
-  // pictures you own is implied by how far your creatures have got.
+  activeId: null, // the one egg or creature on show, and the one food goes to
+  // The picture pinned as the app's icon: { species, stage }, or null for the generic
+  // egg. The only genuinely new state the album needs — which pictures you own is
+  // implied by how far your creatures have got.
   icon: null,
   // ---- the room ----
   // What you have bought, by item id. Free items — the default wall, nest and
@@ -104,7 +104,7 @@ export const stageOf = (progress) => {
 export const isFullyGrown = (progress) => progress >= STAGE_AT[STAGE_AT.length - 1];
 
 // What the next stage costs and how far along this one is. Returns null once grown,
-// which is what frees the slot.
+// which is how the feeding card knows there is nothing left to feed.
 export function nextStage(progress) {
   for (let i = 0; i + 1 < STAGE_AT.length; i += 1) {
     if (progress < STAGE_AT[i + 1]) {
@@ -237,8 +237,8 @@ export function migrate(g, total) {
   return settle(next);
 }
 
-// Everything you own, most advanced first — the collection view, and the source of the
-// app's face when nothing is being raised.
+// Everything you own, most advanced first — the collection view, and what the album and
+// the room are both derived from.
 // These no longer take the completed-task count. They used to, because progress was
 // partly a function of it; now progress is on the entry and nothing here depends on
 // the log at all. A `total` they quietly ignored would say the opposite.

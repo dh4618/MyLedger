@@ -3,8 +3,8 @@ import { COLOR_THEMES, THEME_IDS, DEFAULT_THEME_ID, getColorTheme } from './them
 import { usePersistedPreference } from './usePersistedPreference';
 
 // The palette, and only the palette. Mascots were a second setting here until the
-// hatchery replaced picking a character with earning one — the app's face now comes
-// from whatever you are raising, which lives in the `game` blob, not in a preference.
+// hatchery replaced picking a character with earning one — the app's face is now the
+// picture you pin from the album, which lives in the `game` blob, not in a preference.
 //
 // Must match the key used by the pre-React script in index.html.
 const THEME_LOCAL_KEY = 'ledger-theme';

@@ -131,9 +131,11 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
   const stageName = (stage) => t(`stage.${stage}`);
 
   // ---- ta-da ----
-  // Watches every owned entry's stage, not just the one in the slot: reaching adult
-  // releases the slot in the same update that changes the stage, so anything hanging
-  // off `active` would miss the last and best transition of the four.
+  // Watches every owned entry's stage rather than only the one on show. Feeding only
+  // grows that one, so today the two come to the same thing — but watching them all
+  // costs one Map, and does not quietly depend on that staying true. (It used to be
+  // load-bearing: growing up released the slot in the same update that changed the
+  // stage, so watching the slot missed the last transition of the four.)
   const [tada, setTada] = useState(null);
   const stages = useMemo(() => new Map(rows.map((r) => [r.id, r.stage])), [rows]);
   const seen = useRef(null);
@@ -395,8 +397,8 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
               onClick={() => onSelect(row.id)}
             >
               {body}
-              {/* No "raising now" here: the pet that is selected is the one shown
-                  under Raising, and saying it twice makes the grid noisier without
+              {/* No "on show" flag here: the pet that is selected is the one shown
+                  under Feeding, and saying it twice makes the grid noisier without
                   saying anything the ring does not. "Fully grown" stays, because it
                   is about the creature rather than about which one you picked. */}
               {grown && <div className="dt-creature-flag done">{t('game.fullyGrown')}</div>}
@@ -412,7 +414,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
       ) : (
         <>
           {/* Says which of the two modes the icon is in, so "nothing is ringed" reads
-              as "following your pet" rather than as nothing having been set. */}
+              as "the plain egg" rather than as nothing having been set. */}
           <div className="dt-hint" style={{ marginTop: 0 }}>
             {game.icon ? t('game.pinHint') : t('game.following')}
           </div>
