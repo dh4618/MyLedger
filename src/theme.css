@@ -883,6 +883,27 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
   background: var(--surface);
 }
 .dt-raise-body, .dt-shop-body { flex: 1; min-width: 0; }
+/* A shop row's picture: a fixed box with the art centred in it at a whole scale,
+   cropped rather than squashed if it is taller than the box — see StorePanel.jsx.
+   The same box as the egg's 56px sprite, so the rows line up whatever is in them. */
+.dt-shop-art {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.dt-shop-art-inner {
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+.dt-shop-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+/* Owned: a label where the price was. Nothing to tap, so nothing that looks like a
+   button you could. */
+.dt-shop-owned { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); }
 .dt-raise-name { font-size: 15px; font-weight: 600; }
 .dt-raise-stage { font-size: 12px; color: var(--accent); margin-top: 1px; }
 .dt-raise-track { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 8px; }
@@ -1182,8 +1203,10 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
 @media (min-width: 384px) {
   .dt-room { --s: 3; }
 }
-/* Each is one image at one place. They carry no state, nothing can be tapped, and
-   they are hidden from assistive tech — the pets are the content. */
+/* One image at one place. Which place, how big and how far forward all arrive on the
+   style attribute, from the catalogue in src/items.js — including the z-index, so
+   that "what is in front of what" is one table there rather than a number here and
+   another in the panel's JSX. */
 .dt-room-piece {
   position: absolute;
   background-size: 100% 100%;
@@ -1191,9 +1214,6 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
   image-rendering: pixelated;
   pointer-events: none;
 }
-/* The nest's front rim, over the egg sitting in it. Above the furniture and the pets
-   behind, below anyone standing in front of the nest. */
-.dt-room-piece.front { z-index: 4; }
 
 .dt-habitat-empty {
   position: absolute;
@@ -1213,8 +1233,10 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
 /* The scale is a CSS variable, so the component that draws a sprite cannot know it —
    it is handed a plain number. The frame is 24 base pixels square and every stacked
    frame fills its box, so one rule here sizes all of them. The viewBox does the rest,
-   and crispEdges keeps the pixels square. */
-.dt-room .dt-pixel {
+   and crispEdges keeps the pixels square.
+   Scoped to a resident rather than to the room, so that a future piece of furniture
+   drawn as a sprite instead of a PNG is not forced to a creature's size. */
+.dt-resident .dt-pixel {
   width: calc(24px * var(--s));
   height: calc(24px * var(--s));
 }
@@ -1242,7 +1264,34 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
   animation-timing-function: steps(6, end);
   animation-iteration-count: infinite;
 }
+/* The walk itself. --drift is a share of the sprite's own width, seeded per pet, so
+   one covers more ground than another; the up and down is whole base pixels, which
+   is the room's depth rather than a bounce — a pet drifting up the room is a pet
+   walking away from you.
+   These keyframes went missing in the room rewrite while the animation-name above
+   survived, which is a quiet kind of bug: everything was wired up, the class was on
+   the right elements, the tests checked for it, and nobody moved. */
+@keyframes dt-wander {
+  0%   { transform: translate(0, 0); }
+  25%  { transform: translate(var(--drift), calc(-2px * var(--s))); }
+  50%  { transform: translate(calc(var(--drift) * 0.4), calc(1px * var(--s))); }
+  75%  { transform: translate(calc(var(--drift) * -0.7), calc(-1px * var(--s))); }
+  100% { transform: translate(0, 0); }
+}
 .dt-resident-body { position: relative; }
+
+/* A pet and everything it does: see Pet.jsx. The wrapper is what the heart is
+   positioned inside, and its box is the sprite's box.
+
+   Every distance below is a share of that box rather than a length. A sprite is 24
+   pixels square, so one of those pixels is 4.1667% of it however big it is drawn —
+   which is what lets the same component be the pet in the room, scaled by a whole
+   number a media query picks, and the pet in the feeding card at 104px, without
+   either of them telling it which. In the room the shares still land on whole screen
+   pixels, because the box is 24 times a whole number and these are twenty-fourths.
+   They used to be written as `calc(1px * var(--s))`, which meant a pet only moved
+   inside something that had set --s: the one in the feeding card never bobbed. */
+.dt-pet { position: relative; display: block; }
 
 /* The idle bob: one sprite pixel, every 1.6s, seeded so a roomful is not in time. */
 .dt-pet-frames {
@@ -1252,7 +1301,7 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
 }
 @keyframes dt-pet-bob {
   0%, 50% { transform: translateY(0); }
-  55%     { transform: translateY(calc(-1px * var(--s))); }
+  55%     { transform: translateY(-4.1667%); }
   75%     { transform: translateY(0); }
 }
 
@@ -1263,19 +1312,19 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
 .dt-pet-frames.is-happy.is-egg { animation: dt-egg-shake 0.6s step-end; }
 @keyframes dt-pet-hop {
   0%       { transform: translateY(0); }
-  15%      { transform: translateY(calc(-2px * var(--s))); }
+  15%      { transform: translateY(-8.3333%); }
   30%      { transform: translateY(0); }
-  45%      { transform: translateY(calc(-2px * var(--s))); }
+  45%      { transform: translateY(-8.3333%); }
   60%, 100% { transform: translateY(0); }
 }
 @keyframes dt-egg-shake {
   0%, 100% { transform: translateX(0); }
-  12%      { transform: translateX(calc(-1px * var(--s))); }
-  25%      { transform: translateX(calc(1px * var(--s))); }
-  37%      { transform: translateX(calc(-1px * var(--s))); }
-  50%      { transform: translateX(calc(1px * var(--s))); }
-  62%      { transform: translateX(calc(-1px * var(--s))); }
-  75%      { transform: translateX(calc(1px * var(--s))); }
+  12%      { transform: translateX(-4.1667%); }
+  25%      { transform: translateX(4.1667%); }
+  37%      { transform: translateX(-4.1667%); }
+  50%      { transform: translateX(4.1667%); }
+  62%      { transform: translateX(-4.1667%); }
+  75%      { transform: translateX(4.1667%); }
   87%      { transform: translateX(0); }
 }
 
@@ -1303,9 +1352,13 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
 .dt-pet-frames.is-happy:not(.is-egg) .dt-happy-frame { opacity: 1; }
 .dt-pet-frames.is-happy .dt-blink-frame { animation: none; opacity: 0; }
 
-/* A heart, rising four sprite pixels and gone. Keyed on the tap count in the markup,
-   so tapping again mid-rise remounts it and starts the rise over. */
-.dt-room-heart {
+/* A heart, rising four sprite pixels and gone. Where it starts is worked out from the
+   creature's own drawing — see headAnchor() in pixels.js — and how far it rises is a
+   share of its own height, which --rise carries in from Pet.jsx so that the one
+   number lives with the heart's other measurements rather than here.
+   Keyed on the tap count in the markup, so tapping again mid-rise remounts it and
+   starts the rise over. */
+.dt-pet-heart {
   position: absolute;
   image-rendering: pixelated;
   pointer-events: none;
@@ -1313,18 +1366,18 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
 }
 @keyframes dt-heart-rise {
   0%       { transform: translateY(0); opacity: 1; }
-  20%      { transform: translateY(calc(-1px * var(--s))); }
-  40%      { transform: translateY(calc(-2px * var(--s))); }
-  60%      { transform: translateY(calc(-3px * var(--s))); }
-  80%      { transform: translateY(calc(-4px * var(--s))); opacity: 1; }
-  100%     { opacity: 0; }
+  20%      { transform: translateY(calc(var(--rise) * -0.25)); }
+  40%      { transform: translateY(calc(var(--rise) * -0.5)); }
+  60%      { transform: translateY(calc(var(--rise) * -0.75)); }
+  80%      { transform: translateY(calc(var(--rise) * -1)); opacity: 1; }
+  100%     { transform: translateY(calc(var(--rise) * -1)); opacity: 0; }
 }
 /* Reduced motion: nothing bobs, blinks, wanders, hops or rises. Petting still shows
    the happy face — that is an opacity, not an animation — and the heart has to lose
    its animation outright, since a filled-forwards rise with no duration would land on
    its last frame and be invisible. */
 @media (prefers-reduced-motion: reduce) {
-  .dt-room-heart { animation: none; }
+  .dt-pet-heart { animation: none; }
 }
 
 /* The album: one row per species, a thumbnail per stage reached. Only pictures you

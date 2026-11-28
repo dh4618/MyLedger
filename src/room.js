@@ -1,15 +1,21 @@
-// The pet room: the supplied art, and the layout that goes with it.
+// The room's pictures, and the scene one save adds up to.
 //
-// Everything here is base pixels on a 128x72 canvas, drawn at a whole-number scale —
-// the numbers are mascot-room-layout.json, kept as code so the room and the layout
-// cannot drift apart.
+// src/items.js is the catalogue — ids, prices, sizes, positions, depths — and holds
+// no art, so game.js and the node suite can read it. This file is the other half:
+// it imports the images and joins them to the catalogue by the `art` keys there,
+// then answers one question for the panel that draws the room. Adding furniture is
+// an entry in items.js, a file in assets/room, and one line in ART below.
 //
 // These are images rather than <Pixel> sprites, which the rest of the app uses for
 // everything it draws. Three reasons: the wallpaper is a dotted-and-bricked texture
-// that run-collapsing barely dents, so a room would be a couple of thousand SVG rects
-// per theme; the art is pre-themed, so there is nothing for CSS tokens to do; and
-// every file is under a kilobyte, so Vite inlines each one as a data URI and the app
-// still makes no image requests and still works offline from the first paint.
+// that run-collapsing barely dents, so a room would be a couple of thousand SVG
+// rects per theme; the art is pre-themed, so there is nothing for CSS tokens to do;
+// and every file is under a kilobyte, so Vite inlines each one as a data URI and
+// the app still makes no image requests and still works offline from the first
+// paint.
+
+import { ROOM, itemById, SLOTS } from './items';
+import { roomOf } from './game';
 
 import tileRosePineDawn from './assets/room/room-tile-rose-pine-dawn.png';
 import tileWaIro from './assets/room/room-tile-wa-iro.png';
@@ -19,10 +25,10 @@ import nestBack from './assets/room/nest-back.png';
 import nestFront from './assets/room/nest-front.png';
 import carpet from './assets/room/carpet.png';
 import shadow from './assets/room/shadow.png';
-import heart from './assets/room/heart.png';
+import cushion from './assets/room/cushion.png';
 
-// One tile per colour theme, and the only thing a theme changes about the room — the
-// nest, the carpet, the shadow and the heart are the same in all four.
+// One tile per colour theme, for the wallpaper that follows the theme. A bought
+// wallpaper would bring a single image and sit in ART like everything else.
 export const ROOM_TILES = {
   'rose-pine-dawn': tileRosePineDawn,
   'wa-iro': tileWaIro,
@@ -30,40 +36,82 @@ export const ROOM_TILES = {
   swiss: tileSwiss,
 };
 
-export const ROOM_ART = { nestBack, nestFront, carpet, shadow, heart };
+// Every picture, by the key items.js refers to it by. Furniture only: the heart that
+// rises when you pet a creature went with the creature, into Pet.jsx, because it
+// belongs to the pet and not to the room it happens to be standing in.
+export const ROOM_ART = { nestBack, nestFront, carpet, shadow, cushion };
 
-export const ROOM = {
-  base: { w: 128, h: 72 },
-  tileWidth: 32,
-  floorTopY: 46,
-  sprite: 24,
-  nest: { w: 38, h: 15, y: 51 },
-  carpet: { w: 48, h: 14, y: 55 },
-  shadow: { w: 14, h: 3, y: 63 },
-  // Tops of the 24x24 frame when a pet is in the nest / on the carpet.
-  eggY: 37,
-  petY: 41,
-  heart: { w: 7, h: 6, above: 8 },
-  // The room is as wide as the screen, which is wider than the 128px it was drawn at,
-  // so the two halves are placed by proportion and the tile repeats behind them. The
-  // art is centred the same way: the nest and the egg that sits in it share a centre,
-  // and so do the carpet, the shadow and the pet standing on it — which is what lets
-  // one number place all three.
-  nestAt: 0.25,
-  carpetAt: 0.70,
+const FALLBACK_TILE = tileRosePineDawn;
+
+const tileFor = (item, themeId) => {
+  if (!item) return FALLBACK_TILE;
+  if (item.themed) return ROOM_TILES[themeId] || FALLBACK_TILE;
+  return ROOM_ART[item.art] || FALLBACK_TILE;
 };
 
-// Where each mascot's head is, per stage: the top of it, and its middle across. The
-// heart rises from there. 'tabby-cat' in the art is 'cat' here, as everywhere else.
-export const HEADS = {
-  fox: { egg: [8, 12], kid: [8, 11], young: [3, 11], adult: [1, 11] },
-  frog: { egg: [8, 12], kid: [13, 11], young: [11, 11], adult: [3, 12] },
-  cat: { egg: [8, 12], kid: [6, 11], young: [4, 11], adult: [0, 12] },
-  inky: { egg: [8, 12], kid: [11, 12], young: [8, 12], adult: [5, 12] },
-};
+// An item's layers, with the art resolved and the item's own position filled in. A
+// piece may name its own `at` if a future item has two parts standing apart.
+const piecesOf = (item) =>
+  !item || !item.pieces ? [] : item.pieces.map((p, i) => ({
+    key: `${item.id}-${i}`,
+    art: ROOM_ART[p.art],
+    w: p.w,
+    h: p.h,
+    y: p.y,
+    at: p.at === undefined ? item.at : p.at,
+    layer: p.layer,
+    // The nest's near rim: drawn only while the nest has something in it.
+    overNested: !!p.overNested,
+  }));
 
-// Top-left of the heart, in base pixels relative to the sprite's own 24x24 box.
-export function heartOffset(species, stage) {
-  const [top, centreX] = (HEADS[species] || HEADS.fox)[stage] || HEADS.fox.adult;
-  return { x: centreX - Math.floor(ROOM.heart.w / 2), y: top - ROOM.heart.above };
+// Everything the panel needs to draw the room, from what the save says is in it.
+//
+// The panel used to carry this as seven hand-written layers and four hard-coded
+// positions, which meant every new thing in the room was a code change in a file
+// about React. Now it maps over `pieces` and reads `nest`/`carpet` for where a pet
+// stands — so a cushion, a second nest or a bought wallpaper changes this and
+// nothing else.
+export function roomScene(game, themeId) {
+  const chosen = roomOf(game);
+  const furniture = [...SLOTS.map((slot) => chosen[slot]), ...chosen.accessories]
+    .map(itemById)
+    .filter(Boolean);
+  const nest = itemById(chosen.nest);
+  const carpetItem = itemById(chosen.carpet);
+  return {
+    tile: tileFor(itemById(chosen.wallpaper), themeId),
+    // Sorted so the DOM reads back to front as well, which the z-indexes already
+    // guarantee but a person reading the elements in a debugger does not.
+    pieces: furniture.flatMap(piecesOf).sort((a, b) => a.layer - b.layer),
+    // Where a pet stands, and how much floor the others have to keep clear of it.
+    // Both come off the furniture, so new art of a different size moves the pets
+    // with it rather than leaving them hanging in the air.
+    nest: nest ? { at: nest.at, seatY: nest.seat.y, width: nest.pieces[0].w, solid: !!nest.solid } : null,
+    carpet: carpetItem
+      ? {
+        at: carpetItem.at,
+        seatY: carpetItem.seat.y,
+        width: carpetItem.pieces[0].w,
+        solid: !!carpetItem.solid,
+        shadow: carpetItem.shadow ? { ...carpetItem.shadow, art: ROOM_ART[carpetItem.shadow.art] } : null,
+      }
+      : null,
+  };
 }
+
+// What the store shows for a row: a wallpaper is its tile, anything else is its
+// first layer. Sized in base pixels, so the row scales it however it likes.
+export function thumbOf(itemId, themeId) {
+  const item = itemById(itemId);
+  if (!item) return null;
+  if (item.slot === 'wallpaper') return { art: tileFor(item, themeId), w: ROOM.tileWidth, h: ROOM.base.h };
+  const piece = (item.pieces || [])[0];
+  return piece ? { art: ROOM_ART[piece.art], w: piece.w, h: piece.h } : null;
+}
+
+// A table of sixteen hand-measured head positions used to live here, so that the
+// heart you get for petting a creature landed on its head rather than its ear. It
+// does not any more: headAnchor() in pixels.js reads the same thing off the drawing,
+// and reproduces every one of those sixteen entries exactly. A fifth species now
+// gets its heart placed for nothing, which is what "it should work for all pets"
+// has to mean if it is to survive the next creature.

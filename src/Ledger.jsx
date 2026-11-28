@@ -18,7 +18,7 @@ import { genId } from './ids';
 import { toDateStr, fromDateStr, addDays, startOfWeek, daysInMonth, formatHeadline, formatShortDate, formatMonthYear } from './dates';
 import { computeStreak } from './streak';
 import { spriteFor, MYSTERY_EGG, PIXEL_STAR, PIXEL_STAR_SMALL, PIXEL_PLUS_ONE } from './pixels';
-import { emptyGame, normalizeGame, totalCompleted, stars, buyEgg, openEgg, selectPet, feed, migrate, iconFor, pinIcon, clearIcon } from './game';
+import { emptyGame, normalizeGame, totalCompleted, stars, buyEgg, buyItem, openEgg, selectPet, feed, migrate, iconFor, pinIcon, clearIcon } from './game';
 
 // Goal colours are no longer stored on the goal: they come from the palette, so
 // they change with the theme instead of being frozen hex from whenever the goal
@@ -1160,6 +1160,10 @@ export default function Ledger() {
             game={gameNow}
             total={completedTotal}
             onBuy={() => { const next = buyEgg(gameNow, completedTotal, genId()); if (next) saveGame(next); }}
+            /* One handler for everything in the catalogue, because the catalogue is
+               what decides what is in it. buyItem puts a slot item in its slot as
+               well, so a bought wallpaper is on the wall rather than in a drawer. */
+            onBuyItem={(itemId) => { const next = buyItem(gameNow, completedTotal, itemId); if (next) saveGame(next); }}
           />
         )}
 

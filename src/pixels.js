@@ -1418,6 +1418,46 @@ export const spriteFor = (species, stage) => {
 // room asks before it stacks one.
 export const hasAltFrame = (sprite) => !!(sprite && sprite.alt);
 
+// The drawn pixels of a frame, ignoring any transparent margin. Cheap next to
+// building the rects, which already walks every cell.
+export function contentBox(rows, w, h) {
+  let x0 = w; let y0 = h; let x1 = -1; let y1 = -1;
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x += 1) {
+      if (row[x] === '.') continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  });
+  if (x1 < 0) return { x: 0, y: 0, w, h };     // nothing drawn
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+// Where a heart appears when you pet a creature: the middle of the top of it, in the
+// sprite's own pixels.
+//
+// Derived from the drawing rather than written down. This was a table of sixteen
+// hand-measured pairs in room.js — one per species and stage — which meant four more
+// measurements for every creature ever added, and nothing at all to catch a wrong
+// one. Every single entry in that table is reproduced exactly by these two lines:
+// the top of a creature's head is the topmost row it draws on, and the middle of it
+// is the middle of what it draws. So a fifth species gets this for nothing.
+//
+// Always measured from the still frame. A blink or a happy face differs around the
+// eyes, and anchoring to whichever frame is showing would make the heart twitch.
+// Whole pixels, both of them. A creature an even number of pixels wide has its centre
+// between two of them, and a heart placed on that half pixel is drawn across a pixel
+// boundary — at x3 that is a 1.5px edge, and the browser smears the one thing in this
+// app that must never be smeared. Rounding puts it half a pixel right of centre on
+// those, which is what the hand-measured table did too, and is not something you can
+// see on a shape seven pixels across.
+export function headAnchor(sprite) {
+  const box = contentBox(sprite.rows, sprite.w, sprite.h);
+  return { x: Math.round(box.x + (box.w - 1) / 2), y: box.y };
+}
+
 /* ===========================================================================
    Furniture: the app's own pixel art, drawn here rather than extracted.
 

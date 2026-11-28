@@ -358,25 +358,56 @@ is 384px wide and the gutters would leave only 362. Edge to edge it is also the 
 shape — 134 base pixels at 402, against the 128 it was drawn at — and the wallpaper tile
 repeats to cover the difference. At 480, the container's maximum, it is 160.
 
-**Seven layers**, back to front: the wallpaper tile, the nest's back half, the carpet, the
-shadow under whoever is on it, the pets, the nest's **front rim**, and a heart when you pet
-one. The rim is a layer of its own for one reason: it goes *over* the egg, which is what
-makes the egg sit inside the nest rather than on top of it. That is the one place the
-painter's order is set by hand rather than by depth.
+**What is in the room is a catalogue, not a layout.** `src/items.js` lists every item in
+the game — an id, a slot, a price, where it stands, what it is drawn from, and at what
+depth. `src/room.js` holds the pictures and turns a save into a scene. The panel maps over
+that scene. So a second nest, a bought wallpaper or a lamp in the corner is **an entry in
+`items.js`, a file in `assets/room`, and a name in `strings.js`** — no change to the React
+and none to the CSS. If a change to the room needs either of those, something that belongs
+in the catalogue has leaked out of it.
 
-The nest and the carpet are placed by **proportion** — a quarter and seven tenths of the
-way across — rather than by their drawn x, so the scene spreads with the screen instead of
-sitting in a 128px island. The art is drawn to suit: a nest and the egg in it share a
-centre, and so do a carpet, its shadow and the pet standing on it, which is what lets one
-number place all three.
+A **slot** holds exactly one thing — `wallpaper`, `nest`, `carpet` — and every slot has a
+free default, so an untouched save furnishes a whole room and there is nothing to backfill
+for anyone already playing. An **accessory** is not a slot: you own any number, and each
+has one fixed spot. Buying one puts it in the room; there is nothing to arrange.
 
-**Who is in it.** The pet on show stands where the art was drawn for it — in the nest if
-it is still an egg, on the carpet once it has hatched — and stays put, since a pet that
+Ownership lives in two fields on the save: `owned`, the ids you have bought, and `room`,
+which item fills each slot. Both are *resolved* rather than read back — a slot naming
+something you do not own, something from another slot, or art that has left the app falls
+back to the default, so the room is always drawable whatever a save says.
+
+**Depth is one table**, `LAYER` in `items.js`: floor, furniture back, what is nested in it,
+furniture front, pets. The nest's near rim is a piece of its own for one reason — it goes
+*over* the egg, which is what makes the egg sit inside the nest rather than on top of it.
+Those numbers used to be loose in the panel's JSX and in `theme.css`, which is exactly how
+an accessory ends up painted over a pet.
+
+Furniture is placed by **proportion** rather than by its drawn x, so the scene spreads with
+the screen instead of sitting in a 128px island. The art is drawn to suit: a nest and the
+egg in it share a centre, and so do a carpet, its shadow and the pet standing on it. Where
+a pet stands comes off the furniture's own `seat`, so taller nest art moves the egg up with
+it rather than leaving a number behind in another file.
+
+**Who is in it.** The pet on show stands where its furniture seats it — in the nest if it
+is still an egg, on the carpet once it has hatched — and stays put, since a pet that
 wandered off would leave its shadow behind. Everything else you have hatched mills about on
-the floor around it, spread evenly along the half it is *not* standing in. Evenly, not by
-hash: a seeded x put a cat eight pixels behind a fox, which at this size is a cat you
-cannot see at all. The room is 134 base pixels wide and a sprite is 24 of them; there is
-not enough floor to leave placement to a hash.
+whatever floor is left, spread evenly along it. Evenly, not by hash: a seeded x put a cat
+eight pixels behind a fox, which at this size is a cat you cannot see at all.
+
+What floor is left is **worked out, not tuned**. A nest is `solid`, so the others keep a
+sprite's width off it; a rug is not, and they walk over it. The room is 128 base pixels
+across at its narrowest and a nest, a rug and four pets want far more than that, so
+`freeFloor()` gives ground in order: keep off the furniture and well clear of the one on
+show, then merely clear of it, then let the furniture go. The furniture gives way *before*
+the last of that clearance does, because a pet in front of a nest reads as a pet in front
+of a nest, while a pet on another pet reads as one pet. Two hand-tuned percentage bands
+used to say this, and they had a cat standing in the nest.
+
+> One thing worth knowing: there is no roomy spot for a decoration. The gap between the
+> nest and the rug looks like one and is in fact where the pets stand, because it is where
+> the free floor begins. The corner beside the nest is the one patch nobody can reach — it
+> is where the cushion goes, and why it is twelve pixels wide. The wall is the other
+> answer, and the catalogue would take it today: a piece with a y above `floorTopY`.
 
 Who is in front follows who is standing lower, as before.
 
@@ -385,10 +416,12 @@ true. Three reasons: the wallpaper is a dotted-and-bricked texture that run-coll
 barely dents, so a room would be a couple of thousand SVG rects per theme; the art is
 pre-themed, so there is nothing for CSS tokens to do; and every file is under a kilobyte,
 so Vite inlines each as a data URI and the app still makes **no image requests** and still
-works offline from the first paint. A colour theme swaps the wallpaper tile and nothing
-else — the nest, the carpet, the shadow and the heart are the same in all four rooms.
+works offline from the first paint.
 
-`src/room.js` holds both the art and the numbers that place it, so they cannot drift apart.
+A colour theme swaps the wallpaper tile and nothing else. That is a property of the
+*default* wall, which carries one tile per theme because a plain wall should take the
+palette you picked — a bought wallpaper is a look of its own and brings a single image.
+Which is the decision to make when that art is drawn: four palettes, or ignore them.
 
 ### Idling, and petting
 
@@ -402,16 +435,37 @@ page.
 
 **Tapping a pet pets it.** Each one is a real `<button>` labelled *Pet the fox*. For 1.3s
 it wears the happy face, hops twice, and a heart rises four pixels above its head and
-vanishes — the heart's position per mascot and stage comes from the head anchors in
-`src/room.js`. An egg has no face to change, so it shakes instead and still gets a heart.
+vanishes. An egg has no face to change, so it shakes instead and still gets a heart.
 Tapping again restarts the reaction; the heart is keyed on the tap count, which is what
 remounts it so the rise starts over.
 
+**All of that is `src/Pet.jsx`, and that is the point.** It was split in two: the component
+drew the frames, and whatever showed it had to know to draw a heart as well, where that
+heart went for each species and stage, and what to key it on. Which meant petting worked in
+exactly one place, and a new creature needed four more hand-measured numbers in a table
+before its heart sat on its head.
+
+**Where the head is comes off the drawing.** `headAnchor()` in `pixels.js` is two lines —
+the topmost row the creature draws on, and the middle of what it draws — and it reproduces
+all sixteen entries of the table it replaced, exactly. So a fifth species gets its heart
+placed for nothing. It rounds, and the rounding is load-bearing: a creature an even number
+of pixels wide has its centre *between* two of them, and a heart on that half pixel is
+drawn across a pixel boundary, which at ×3 is a 1.5px edge the browser smears.
+
+**A pet's motion is in shares of its own box**, not in base pixels. A sprite is 24 pixels
+square, so one of them is 4.1667% of it however big it is drawn — which is what lets one
+component be the pet in the room, scaled by a whole number a media query picks, and the pet
+in the feeding card at 104px, without either telling it which. In the room the shares still
+land on whole screen pixels, because the box is 24 times a whole number and these are
+twenty-fourths of it. They were `calc(1px * var(--s))`, which meant a pet only moved inside
+something that had set `--s`: the one in the feeding card never bobbed.
+
 Three elements carry one transform each — the outer centres the sprite on its spot, the
 next wanders, the third bobs or hops — because an element has only the one and the later
-animation would simply replace the earlier. The hop and the shake beat the bob on
-specificity, which is how one element plays one of three animations without any of them
-knowing about the others.
+animation would simply replace the earlier. The heart hangs off a fourth, outside the
+hopping one, so it rises straight rather than hopping along. The hop and the shake beat the
+bob on specificity, which is how one element plays one of three animations without any of
+them knowing about the others.
 
 **Reduced motion**: nothing bobs, blinks, wanders, hops or rises. Petting still shows the
 happy face, which is an opacity rather than an animation, and the heart still appears — it
@@ -428,9 +482,36 @@ last. `STAGE_AT` is derived from it, so the thresholds have one source of truth.
 work towards, which is what makes buying it worth anything. `FEED_COST` is what a meal
 costs: **1 star**, so a creature raised from egg to adult is forty tasks all told.
 
-> **Both are currently turned down for testing**: `STAGE_STEPS` is `[1, 1, 1]` and
-> `EGG_PRICE` is `1`, so the whole loop runs in a handful of taps. Put them back to
-> `[5, 10, 15]` and `10` before this is used for real.
+`MAX_EGGS` is how many eggs you can hold at once: **three**. Opened and unopened both
+count — it is three spaces on a shelf, not a rule about what you have looked at — and
+hatching is what frees one, since an egg that grows into a creature leaves the eggs and
+joins the creatures. So the cap paces how many you have on the go, not how many you may
+ever buy. The store says how many spaces are left on the row rather than only refusing at
+the button, because a limit you meet as a button that has stopped working reads as a fault.
+
+> **The pacing and the price are currently turned down for testing**: `STAGE_STEPS` is
+> `[1, 1, 1]` and `EGG_PRICE` is `1`, so the whole loop runs in a handful of taps. Put
+> them back to `[5, 10, 15]` and `10` before this is used for real. The cushion's price in
+> `items.js` is a testing value in the same way — what furniture should cost is a decision
+> for when there is a catalogue of it rather than one worked example.
+
+### The store
+
+Two kinds of row. The **mystery egg**, which you buy as many of as the shelf holds, and
+one row for **every priced item in the catalogue** — rendered from `FOR_SALE` in
+`items.js`, so a new wallpaper or a second nest appears here, named and priced, without
+`StorePanel.jsx` being touched.
+
+Furniture is bought once and owned for good: an owned row is a label, not a dead button,
+because there is nothing to sell back and no second copy to own. Buying a **slot** item
+also puts it in its slot — you bought a wallpaper to look at, and one that needed applying
+afterwards would need a picker, which is worth building when there is a second wallpaper to
+choose between and not before. `equip()` is in `game.js` ready for it. An **accessory**
+needs no equipping: it has one fixed spot and appears in the room straight away.
+
+Each row says what it sells in the markup (`data-buy`), since "the second button on the
+page" is a brittle way for anything — a test, a screen reader's rotor, a person in a
+debugger — to say *the egg*.
 
 ### The collection
 
@@ -592,8 +673,12 @@ passes `fit="canvas"` to keep the whole frame, for the two reasons above: relati
 frames that line up. Cropping an egg's wobble frame to its content would faithfully undo the
 wobble.
 
-Below the creatures, the same file holds the app's own **furniture**: the star, the `+1`, the
-nest, the ball. Those are the other way round — UI, not artwork, so they have to sit inside
+The same file also answers **where a creature's head is** (`headAnchor`), which is what the
+heart you get for petting one hangs off. It shares `contentBox` with the cropping above —
+one measurement, one home.
+
+Below the creatures, the same file holds the app's own **furniture**: the star and the `+1`.
+Those are the other way round — UI, not artwork, so they have to sit inside
 four palettes without looking pasted on, and their palettes are **CSS rather than hex**:
 `currentColor`, `var(--accent)`, `color-mix(...)`. `<Pixel>` renders a palette entry
 containing `(` as an inline style rather than a `fill` attribute; var() in a presentation
