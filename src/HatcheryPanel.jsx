@@ -2,86 +2,89 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { useLang } from './i18n/LanguageProvider';
 import Pixel from './Pixel';
-import { spriteFor, hasAltFrame, MYSTERY_EGG, PIXEL_STAR_SMALL, PIXEL_NEST, PIXEL_BALL } from './pixels';
+import { spriteFor, hasAltFrame, MYSTERY_EGG, PIXEL_STAR_SMALL } from './pixels';
+import { ROOM, ROOM_ART, ROOM_TILES, heartOffset } from './room';
+import { useTheme } from './ThemeProvider';
 import { stars, collection, activeEntry, progressOf, nextStage, stageOf, album, isPinned, residents, knownSpecies, seedAt, seedFromId, FEED_COST } from './game';
 
-// The room has two halves, and which half a resident stands in is the point of them:
-// eggs wait in the nest, hatched creatures play on the mat. Both the art and the
-// residents are positioned from this one table — the nest is drawn where eggs stand
-// because they read the same numbers, not because two sets of percentages were kept
-// in step by hand. The halves are not labelled and nothing is drawn between them:
-// where the nest and the mat are says it, and a caption on each would be the app
-// explaining its own furniture.
+// ---- the room ----
 //
-// Residents are drawn on the whole 24x24 canvas rather than cropped to their art, so
-// a kid is visibly smaller than an adult and the two frames of a blink line up. The
-// box is always square and the art always sits on its bottom edge, which is what makes
-// "feet on the floor" one number for every shape.
-const RESIDENT_PX = 56;
-// `left`/`width` and `top`/`band` are percentages of the room. The box is 56px, about
-// 16% of the room's width, so the horizontal budget is the zone's width less that:
-// otherwise a resident at the end of its band stands half in the other zone.
-const SPRITE_PCT = 16;
-// The vertical bands are chosen against the room's own furniture: an egg's base lands
-// inside the nest's rim, and a creature's feet land on the mat rather than floating
-// above the skirting. Both are set in theme.css off the same --floor-y.
-const ZONES = {
-  hatch: { left: 8, width: 22, top: 38, band: 3 },
-  play: { left: 38, width: 58, top: 32, band: 30 },
-};
+// Base pixels on a 128x72 canvas, drawn at a whole-number scale: --s is 3 where the
+// screen is wide enough for the whole scene (384px and up) and 2 below it, set in
+// theme.css because only a media query knows the width. Every length here is written
+// in base pixels and multiplied by it, which is what keeps the art crisp.
+const bpx = (n) => `calc(${n}px * var(--s))`;
 
-// `left` is the middle of a resident, not its left edge — the sprites are between 12
-// and 21 pixels wide, so a shared left edge put a tall thin egg and a wide cat in
-// visibly different places. .dt-resident pulls itself back by half its width.
-
-// Creatures get a seeded spot: they wander anyway, and a scattered group reads as a
-// room rather than a shelf. The right of the band is pulled in by half a sprite so
-// nobody ends up half outside the zone.
-const scatter = (zone, seed) => ({
-  left: zone.left + (SPRITE_PCT / 2) + (seedAt(seed, 1) % Math.max(1, Math.round(zone.width - SPRITE_PCT))),
-  top: zone.top + (seedAt(seed, 2) % Math.max(1, zone.band)),
+// The nest and the carpet are placed by proportion rather than by their drawn x, so
+// the scene spreads with the screen instead of sitting in a 128px island. The art is
+// drawn to suit: a nest and the egg in it share a centre, and so do a carpet, its
+// shadow and the pet standing on it.
+const across = (at) => ({ left: `${at * 100}%`, transform: 'translateX(-50%)' });
+const piece = (art, { w, h, y }, at) => ({
+  ...across(at),
+  top: bpx(y),
+  width: bpx(w),
+  height: bpx(h),
+  backgroundImage: `url(${art})`,
 });
 
-// A creature and its second frame, stacked, blinking on its own rhythm.
+// Where the pets that are not the one on show stand.
 //
-// The second frame sits exactly over the first and is uncovered for a sixth of a
-// second every few seconds. It can simply be revealed rather than cross-faded because
-// the pair share a canvas and differ only in the eyes, so the top one covers the
-// bottom one wherever it is drawn at all — which also means one animation is involved
-// and there are no two timelines to drift apart. An egg has no eyes: its second frame
-// is the whole shape nudged a pixel, so the same machinery wobbles it.
+// Spread evenly rather than scattered, along the half of the floor the one on show is
+// not standing on. A seeded x put a cat eight pixels behind a fox, which at this size
+// is a cat you cannot see at all — the room is 134 base pixels wide and a sprite is
+// 24 of them, so there is not enough floor to leave placement to a hash.
+//
+// The y still varies by a few pixels, which gives a crowd some depth and is also what
+// decides who is in front — see the z-index below.
+const BAND = { low: [6, 54], high: [46, 94], all: [8, 92] };
+const wanderSpot = (seed, index, count, away) => {
+  const [from, to] = BAND[away] || BAND.all;
+  const step = (to - from) / Math.max(1, count);
+  return {
+    left: `${from + step * (index + 0.5)}%`,
+    top: bpx(ROOM.petY - 3 + (seedAt(seed, 2) % 7)),
+  };
+};
+
+// A creature's three frames, stacked, blinking on its own rhythm.
+//
+// The frames sit exactly over one another and are uncovered a frame at a time. They
+// can simply be revealed rather than cross-faded because they share a canvas and
+// differ only around the eyes, so the top one covers the ones beneath wherever it is
+// drawn at all — which also means one animation per frame and no two timelines to
+// drift apart.
+//
+// An egg has no eyes. Its second and third frames are the whole shape nudged a pixel
+// each way, so the same machinery wobbles it, and petting it shakes it rather than
+// changing its face.
 //
 // `fit` is canvas here and not negotiable. Cropping to the drawn pixels would scale
-// the two frames differently — an egg's wobble frame has a different bounding box by
-// exactly the pixel it was nudged — and faithfully undo the wobble.
-function Pet({ sprite, size, label, seed, className = '' }) {
+// the frames differently — a wobble frame's bounding box differs by exactly the pixel
+// it was nudged — and faithfully undo the wobble.
+function Pet({ sprite, size, label, seed, isEgg, happy }) {
   return (
     <div
-      className={`dt-pet-frames ${className}`}
+      className={`dt-pet-frames ${happy ? 'is-happy' : ''} ${isEgg ? 'is-egg' : ''}`}
       style={{
         // Tenths of a second, not whole ones: six possible periods and seven possible
         // offsets is 42 combinations, and three creatures found a collision on the
         // first try.
         '--blink-dur': `${4 + (seedAt(seed, 6) % 41) / 10}s`,
         '--blink-delay': `-${(seedAt(seed, 7) % 80) / 10}s`,
+        '--bob-delay': `-${(seedAt(seed, 8) % 16) / 10}s`,
       }}
     >
       <Pixel sprite={sprite} size={size} fit="canvas" label={label} />
       {hasAltFrame(sprite) && (
         <Pixel sprite={sprite} frame="alt" size={size} fit="canvas" className="dt-blink-frame" />
       )}
+      {sprite.happy && (
+        <Pixel sprite={sprite} frame="happy" size={size} fit="canvas" className="dt-happy-frame" />
+      )}
     </div>
   );
 }
-
-// Eggs are laid out instead of scattered: evenly across the nest, in collection order.
-// Seeded spots piled two eggs on top of each other often enough to look like a bug,
-// and eggs in a nest sit in a row in any case. The y still jitters a pixel or two so
-// the row isn't ruled.
-const inNest = (zone, seed, index, count) => ({
-  left: zone.left + (zone.width * (index + 0.5)) / Math.max(1, count),
-  top: zone.top + (seedAt(seed, 2) % Math.max(1, zone.band)),
-});
 
 // Where completed tasks turn into something. Tasks earn stars, stars buy an egg, the
 // egg reveals one of four creatures, and you raise it by carrying on with your day.
@@ -95,9 +98,30 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
   const rows = useMemo(() => collection(game), [game]);
   const pictures = album(game);
   const living = residents(game);
-  // Which egg is which in the row: a map rather than an indexOf per egg, so adding a
-  // tenth egg doesn't quietly make this quadratic.
-  const eggIndex = new Map(living.filter((w) => !w.walks).map((w, i) => [w.id, i]));
+
+  // The room's wallpaper is the only thing a colour theme changes about it.
+  const { themeId } = useTheme();
+  // Where the one on show is standing, which decides whether the nest's front rim is
+  // drawn and whether there is a shadow on the carpet.
+  const shown = living.find((w) => w.isActive) || null;
+  const inNest = !!shown && shown.stage === 'egg';
+  const onCarpet = !!shown && !inNest;
+  // The others fill the floor away from whichever half the one on show is standing in.
+  const others = living.filter((w) => !w.isActive).map((w) => w.id);
+  const away = inNest ? 'high' : onCarpet ? 'low' : 'all';
+
+  // Petting. `pets` only counts taps, so that remounting the heart with it as a key
+  // restarts the rise when you tap the same pet again mid-reaction.
+  const [petted, setPetted] = useState(null);
+  const [pets, setPets] = useState(0);
+  const petTimer = useRef(null);
+  const petIt = (id) => {
+    setPetted(id);
+    setPets((n) => n + 1);
+    clearTimeout(petTimer.current);
+    petTimer.current = setTimeout(() => setPetted(null), 1300);
+  };
+  useEffect(() => () => clearTimeout(petTimer.current), []);
 
   const activeProgress = progressOf(active);
   const step = active ? nextStage(activeProgress) : null;
@@ -142,78 +166,108 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
     /* A tab's page, not a sheet pulled up over the day. No title row and no close
        button: the tab bar says where you are, and there is nothing to close. */
     <div className="dt-page">
-      {/* ---- the room ---- */}
-      {/* The zone table is handed to CSS as custom properties rather than written out
-          a second time in the stylesheet, so the nest cannot drift away from the eggs
-          standing in it. */}
+      {/* ---- the room ----
+          Seven layers, back to front: the wallpaper tile, the nest's back half, the
+          carpet, the shadow under whoever is on it, the pets, the nest's front rim —
+          which is what makes an egg sit *inside* the nest rather than on it — and a
+          heart when you pet one.
+
+          Everything is positioned in base pixels times --s, from src/room.js, so the
+          art and the numbers that place it come from one file. A theme changes the
+          wallpaper and nothing else. */}
       <div
-        className="dt-habitat"
+        className="dt-room"
         style={{
-          '--hatch-left': `${ZONES.hatch.left}%`,
-          '--hatch-width': `${ZONES.hatch.width}%`,
-          '--play-left': `${ZONES.play.left}%`,
-          '--play-width': `${ZONES.play.width}%`,
+          '--tile': `url(${ROOM_TILES[themeId] || ROOM_TILES['rose-pine-dawn']})`,
+          '--tile-w': bpx(ROOM.tileWidth),
+          height: bpx(ROOM.base.h),
         }}
       >
-        {/* Scenery. All of it decoration: it carries no state, nothing can be tapped,
-            and it is hidden from assistive tech — the residents below are the content.
-            Wall, rail and floor are CSS because flat bands and a checker are cheaper
-            as hard-stop gradients than as sprite rows; the nest and the ball are
-            sprites because shapes aren't. */}
-        <div className="dt-room-wall" aria-hidden="true" />
-        <div className="dt-room-rail" aria-hidden="true" />
-        <div className="dt-room-floor" aria-hidden="true" />
-        <div className="dt-room-mat" aria-hidden="true" />
-        <div className="dt-room-nest" aria-hidden="true">
-          <Pixel sprite={PIXEL_NEST} size={80} />
-        </div>
-        <div className="dt-room-ball" aria-hidden="true">
-          <Pixel sprite={PIXEL_BALL} size={18} />
-        </div>
+        <div className="dt-room-piece" style={piece(ROOM_ART.nestBack, ROOM.nest, ROOM.nestAt)} aria-hidden="true" />
+        <div className="dt-room-piece" style={piece(ROOM_ART.carpet, ROOM.carpet, ROOM.carpetAt)} aria-hidden="true" />
+        {onCarpet && (
+          <div className="dt-room-piece" style={piece(ROOM_ART.shadow, ROOM.shadow, ROOM.carpetAt)} aria-hidden="true" />
+        )}
 
-        {living.length === 0 ? (
-          <div className="dt-habitat-empty">{t('game.habitatEmpty')}</div>
-        ) : living.map((who) => {
-          // A creature's spot and gait come off its id-derived seed, so it keeps both
-          // between renders instead of teleporting on every repaint. Eggs get a place
-          // in the nest and no walk — eggs don't walk.
-          const { left, top } = who.walks
-            ? scatter(ZONES.play, who.seed)
-            : inNest(ZONES.hatch, who.seed, eggIndex.get(who.id), eggIndex.size);
+        {living.map((who, i) => {
           const sprite = spriteFor(who.species, who.stage);
-          const duration = 7 + (seedAt(who.seed, 3) % 9);
-          const delay = -(seedAt(who.seed, 4) % 11);
-          const drift = 18 + (seedAt(who.seed, 5) % 20);
+          const isEgg = who.stage === 'egg';
+          const name = creatureName(who.species);
+          // The one on show stands where the art was drawn for it — in the nest if it
+          // is still an egg, on the carpet once it has hatched — and stays put, since
+          // a pet that wandered off would leave its shadow behind. Everyone else you
+          // have hatched mills about on the floor around them.
+          const spot = who.isActive
+            ? { ...across(isEgg ? ROOM.nestAt : ROOM.carpetAt), top: bpx(isEgg ? ROOM.eggY : ROOM.petY) }
+            : { ...wanderSpot(who.seed, others.indexOf(who.id), others.length, away), transform: 'translateX(-50%)' };
+          // Painter's order: whoever stands further down the room is nearer, so they
+          // overlap the ones behind, and two pets sharing a patch of floor read as one
+          // in front of the other rather than as a drawing order nobody chose.
+          //
+          // The egg in the nest is the exception, and the reason the rim is a separate
+          // layer at all: it goes *under* that rim, which is what makes it sit inside
+          // the nest rather than on top of it.
+          const depth = who.isActive && isEgg
+            ? 3
+            : 5 + (who.isActive ? 3 : seedAt(who.seed, 2) % 7);
+          const heart = heartOffset(who.species, who.stage);
           return (
-            <div
+            <button
               key={who.id}
-              className={`dt-resident ${who.walks ? 'walks' : ''} ${who.isActive ? 'active' : ''}`}
+              type="button"
+              className={`dt-resident ${who.isActive ? 'active' : 'walks'}`}
               style={{
-                left: `${left}%`,
-                top: `${top}%`,
-                // Painter's order: whoever is standing further down the room is
-                // nearer, so they overlap the ones behind. Two creatures sharing a
-                // patch of mat then read as one in front of the other rather than
-                // as a drawing order nobody chose.
-                zIndex: Math.round(top),
-                '--drift': `${drift}%`,
-                '--walk-dur': `${duration}s`,
-                '--walk-delay': `${delay}s`,
+                ...spot,
+                zIndex: depth,
+                '--drift': `${18 + (seedAt(who.seed, 5) % 20)}%`,
+                '--walk-dur': `${7 + (seedAt(who.seed, 3) % 9)}s`,
+                '--walk-delay': `-${seedAt(who.seed, 4) % 11}s`,
               }}
-              title={`${creatureName(who.species)} · ${stageName(who.stage)}`}
+              title={`${name} · ${stageName(who.stage)}`}
+              aria-label={t('game.petAria', { name })}
+              onClick={() => petIt(who.id)}
             >
-              {/* The wander is on the inner element so the outer can keep the
-                  half-width offset that centres the sprite on its spot — one
-                  transform cannot do both. */}
+              {/* The wander is on its own element so the outer can keep the half-width
+                  offset that centres the sprite on its spot — one transform cannot do
+                  both — and the bob and the hop are on a third, for the same reason. */}
               <div className="dt-resident-body">
-                <Pet sprite={sprite} size={RESIDENT_PX} seed={who.seed} label={creatureName(who.species)} />
+                <Pet
+                  sprite={sprite}
+                  /* The CSS scales it: see .dt-room .dt-pixel. */
+                  size={ROOM.sprite}
+                  seed={who.seed}
+                  isEgg={isEgg}
+                  happy={petted === who.id}
+                  label={name}
+                />
               </div>
-            </div>
+              {petted === who.id && (
+                <img
+                  key={pets}
+                  className="dt-room-heart"
+                  src={ROOM_ART.heart}
+                  alt=""
+                  style={{
+                    left: bpx(heart.x),
+                    top: bpx(heart.y),
+                    width: bpx(ROOM.heart.w),
+                    height: bpx(ROOM.heart.h),
+                  }}
+                />
+              )}
+            </button>
           );
         })}
+
+        {/* Last, so the rim overlaps the egg sitting in it. Only while it is an egg:
+            once it hatches it moves to the carpet and the nest is empty. */}
+        {inNest && (
+          <div className="dt-room-piece front" style={piece(ROOM_ART.nestFront, ROOM.nest, ROOM.nestAt)} aria-hidden="true" />
+        )}
+
+        {living.length === 0 && <div className="dt-habitat-empty">{t('game.habitatEmpty')}</div>}
       </div>
 
-      {/* ---- the slot ---- */}
       <div className="dt-field-label" style={{ marginTop: 18 }}>{t('game.raising')}</div>
       {active ? (
         <div className="dt-raise-card">

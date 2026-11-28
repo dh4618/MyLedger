@@ -40,10 +40,14 @@ function contentBox(rows, w, h) {
 export default function Pixel({ sprite, size = 48, label, className = '', frame = 'rows', fit = 'content' }) {
   if (!sprite) return null;
   const { w, h, palette } = sprite;
-  // The second frame indexes the same palette on the same canvas, so drawing it is
-  // the same work against a different set of rows. Anything without one — the star,
-  // the nest, the ball — falls back to its only frame.
-  const rows = (frame === 'alt' && sprite.alt) || sprite.rows;
+  // Every frame indexes the same palette on the same canvas, so drawing one is the
+  // same work against a different set of rows. Anything without the frame asked for —
+  // the star and the +1 have only the one — falls back to its first.
+  //
+  // This read `frame === 'alt' && sprite.alt` while there were only two frames, which
+  // quietly drew the open frame when asked for the happy one: a sprite that animated
+  // perfectly and showed nothing.
+  const rows = sprite[frame] || sprite.rows;
 
   const rects = [];
   rows.forEach((row, y) => {

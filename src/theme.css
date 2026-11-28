@@ -1154,98 +1154,47 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
 .dt-tab-icon { position: relative; display: flex; }
 .dt-tab-label { font-size: 10px; font-weight: 600; letter-spacing: 0.01em; }
 
-/* ---- The pet space ----
+/* ---- The pet room ----
 
-   A room, not an empty box: a papered wall, a skirting rail, a tiled floor, and the
-   two halves the residents are sorted into — the nest they hatch in on the left, the
-   mat they play on on the right.
+   Supplied pixel art on a 128x72 canvas, drawn at a whole-number scale. --s is the
+   scale and lives here because only a media query knows how wide the screen is: 3
+   wherever the whole 128px scene fits (384px and up, which is every iPhone from the
+   14 onward), 2 below it. Nothing is ever drawn at a fraction of a pixel.
 
-   The zone bands come in from the panel as --hatch-* and --play-* custom properties.
-   That is the point of passing them rather than writing the percentages here too: the
-   nest is drawn at the middle of the band eggs stand in, so the two cannot drift
-   apart as the layout is tuned.
+   The room is full-bleed — it breaks out of the page's gutters to the edges of the
+   container — because at x3 the scene is 384px wide and the gutters would leave only
+   362. Edge to edge it is also the right shape: 134 base pixels at 402, against the
+   128 it was drawn at. The wallpaper tile repeats to cover the difference.
 
-   Flat bands and checkers are gradients because hard-stop gradients are pixel-crisp
-   and cost nothing; the nest and the ball are sprites because shapes aren't. */
-.dt-habitat {
+   Every other length comes in on the style attribute from src/room.js, so the art and
+   the numbers that place it live in one file. */
+.dt-room {
+  --s: 2;
   position: relative;
-  height: 200px;
-  margin-bottom: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
   overflow: hidden;
+  /* Out to the container's edges, cancelling .dt-page's gutters and the safe area. */
+  margin: 0 calc(-20px - env(safe-area-inset-right)) 16px calc(-20px - env(safe-area-inset-left));
+  background-image: var(--tile);
+  background-repeat: repeat-x;
+  background-size: var(--tile-w) 100%;
+  image-rendering: pixelated;
+}
+@media (min-width: 384px) {
+  .dt-room { --s: 3; }
+}
+/* Each is one image at one place. They carry no state, nothing can be tapped, and
+   they are hidden from assistive tech — the pets are the content. */
+.dt-room-piece {
+  position: absolute;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+/* The nest's front rim, over the egg sitting in it. Above the furniture and the pets
+   behind, below anyone standing in front of the nest. */
+.dt-room-piece.front { z-index: 4; }
 
-  /* Where the wall meets the floor. One number: the rail, both bands and all the
-     furniture measure from it. Low, because the floor is where everything happens. */
-  --floor-y: 72px;
-  /* Mixed toward --surface rather than given as hex, so the room is built out of
-     whichever palette is loaded instead of needing four versions of itself. */
-  --room-wall: color-mix(in srgb, var(--muted) 9%, var(--surface));
-  --room-stripe: color-mix(in srgb, var(--muted) 16%, var(--surface));
-  --room-floor: color-mix(in srgb, var(--muted) 17%, var(--surface));
-  --room-grout: color-mix(in srgb, var(--muted) 24%, var(--surface));
-  --room-trim: color-mix(in srgb, var(--muted) 30%, var(--surface));
-  --room-trim-edge: color-mix(in srgb, var(--muted) 52%, var(--surface));
-}
-
-/* Striped paper, not a checker. The first version of this room tiled both surfaces
-   with small alternating squares, which is the pattern every image editor uses to
-   mean "nothing here" — the room read as a missing background. Stripes above and
-   grouted tiles below say wall and floor instead. */
-.dt-room-wall {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: var(--floor-y);
-  background:
-    repeating-linear-gradient(90deg, transparent 0 11px, var(--room-stripe) 11px 13px),
-    var(--room-wall);
-}
-.dt-room-floor {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: var(--floor-y);
-  bottom: 0;
-  background:
-    repeating-linear-gradient(90deg, transparent 0 28px, var(--room-grout) 28px 30px),
-    repeating-linear-gradient(180deg, transparent 0 16px, var(--room-grout) 16px 18px),
-    var(--room-floor);
-}
-/* The skirting. Two tones, the darker one on top, which is how a pixel artist draws a
-   lit edge and what stops the wall and floor reading as one flat field. */
-.dt-room-rail {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(var(--floor-y) - 5px);
-  height: 5px;
-  box-sizing: border-box;
-  background: var(--room-trim);
-  border-top: 2px solid var(--room-trim-edge);
-}
-/* The play mat. Square corners on purpose, and a 3px double border, which is a 1px
-   line, a 1px gap and a 1px line — a woven rug edge for free. */
-.dt-room-mat {
-  position: absolute;
-  left: var(--play-left);
-  width: var(--play-width);
-  top: calc(var(--floor-y) + 32px);
-  bottom: 12px;
-  box-sizing: border-box;
-  background: var(--accent-soft);
-  border: 3px double color-mix(in srgb, var(--accent) 32%, transparent);
-}
-/* Centred in the hatch band, which is what puts it under the eggs. */
-.dt-room-nest {
-  position: absolute;
-  left: calc(var(--hatch-left) + var(--hatch-width) / 2);
-  top: calc(var(--floor-y) + 50px);
-  transform: translateX(-50%);
-}
-.dt-room-ball { position: absolute; right: 13%; bottom: 26px; }
 .dt-habitat-empty {
   position: absolute;
   inset: 0;
@@ -1255,20 +1204,35 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
   padding: 0 24px;
   text-align: center;
   font-size: 13px;
-  color: var(--muted);
-  /* Over the scenery rather than beside it: the room is drawn whether or not anyone
-     lives in it, and 13px text on a tiled floor is not readable without this. */
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  color: var(--ink);
+  /* Over the room rather than beside it: the room is drawn whether or not anyone
+     lives in it, and 13px text on wallpaper is not readable without this. */
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
 }
-/* `left` is the middle of a resident, not its left edge: the sprites are 12 to 21
-   pixels wide, and sharing a left edge put a tall thin egg and a wide cat in visibly
-   different places within the same band. */
-.dt-resident { position: absolute; transform: translateX(-50%); }
-/* Hatched creatures wander; an egg keeps its spot, because eggs don't walk. Every
+
+/* The scale is a CSS variable, so the component that draws a sprite cannot know it —
+   it is handed a plain number. The frame is 24 base pixels square and every stacked
+   frame fills its box, so one rule here sizes all of them. The viewBox does the rest,
+   and crispEdges keeps the pixels square. */
+.dt-room .dt-pixel {
+  width: calc(24px * var(--s));
+  height: calc(24px * var(--s));
+}
+
+/* A pet is a button: tapping one pets it. */
+.dt-resident {
+  position: absolute;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Hatched creatures that are not the one on show wander; the one on show stays where
+   the art put it, or it would walk off its carpet and leave the shadow behind. Every
    number comes from the id-derived seed, so nobody shares a gait and nobody moves
    when React repaints.
-   The walk is on the inner element because the outer is already using its transform
-   to centre the sprite, and an element has only the one.
    Stepped, like everything else in here: a sprite that glides between positions is
    the one thing that would give away that this is a web page. */
 .dt-resident.walks .dt-resident-body {
@@ -1280,40 +1244,87 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
 }
 .dt-resident-body { position: relative; }
 
-/* The blink: two drawn frames, not an effect. Used by the room and by the slot — see
-   the Pet component in HatcheryPanel for why it is a reveal rather than a cross-fade,
-   and why an egg wobbles instead. */
-.dt-pet-frames { position: relative; display: block; }
-.dt-blink-frame {
+/* The idle bob: one sprite pixel, every 1.6s, seeded so a roomful is not in time. */
+.dt-pet-frames {
+  position: relative;
+  display: block;
+  animation: dt-pet-bob 1.6s step-end var(--bob-delay) infinite;
+}
+@keyframes dt-pet-bob {
+  0%, 50% { transform: translateY(0); }
+  55%     { transform: translateY(calc(-1px * var(--s))); }
+  75%     { transform: translateY(0); }
+}
+
+/* Petting: two hops over 0.8s for anything with legs, a quick shake for an egg, which
+   has neither legs nor a face to change. Specificity does the switching — three
+   classes beat two beat one — so one element carries one animation at a time. */
+.dt-pet-frames.is-happy { animation: dt-pet-hop 0.8s step-end; }
+.dt-pet-frames.is-happy.is-egg { animation: dt-egg-shake 0.6s step-end; }
+@keyframes dt-pet-hop {
+  0%       { transform: translateY(0); }
+  15%      { transform: translateY(calc(-2px * var(--s))); }
+  30%      { transform: translateY(0); }
+  45%      { transform: translateY(calc(-2px * var(--s))); }
+  60%, 100% { transform: translateY(0); }
+}
+@keyframes dt-egg-shake {
+  0%, 100% { transform: translateX(0); }
+  12%      { transform: translateX(calc(-1px * var(--s))); }
+  25%      { transform: translateX(calc(1px * var(--s))); }
+  37%      { transform: translateX(calc(-1px * var(--s))); }
+  50%      { transform: translateX(calc(1px * var(--s))); }
+  62%      { transform: translateX(calc(-1px * var(--s))); }
+  75%      { transform: translateX(calc(1px * var(--s))); }
+  87%      { transform: translateX(0); }
+}
+
+/* The blink: drawn frames, not an effect. The second frame sits exactly over the
+   first and is uncovered for a sixth of a second every few seconds; it can be
+   revealed rather than cross-faded because the pair share a canvas and differ only
+   around the eyes, so the top one covers the bottom one wherever it is drawn at all.
+   An egg's second frame is the shape nudged a pixel, so the same machinery wobbles
+   it. Seeded per pet, in tenths of a second, so nobody blinks in time. */
+.dt-blink-frame,
+.dt-happy-frame {
   position: absolute;
   inset: 0;
   opacity: 0;
-  animation: dt-blink var(--blink-dur) steps(1, end) var(--blink-delay) infinite;
 }
+.dt-blink-frame { animation: dt-blink var(--blink-dur) steps(1, end) var(--blink-delay) infinite; }
 @keyframes dt-blink {
   0%, 93% { opacity: 0; }
-  96%    { opacity: 1; }
-  99%    { opacity: 0; }
-  100%   { opacity: 0; }
+  96%     { opacity: 1; }
+  99%     { opacity: 0; }
+  100%    { opacity: 0; }
 }
-/* On the body, not the outer: the marker follows the creature it marks. Square, like
-   everything else in the room — a 5px circle in here is five rounded-off pixels. */
-.dt-resident.active .dt-resident-body::after {
-  content: '';
+/* While you are petting it, it is pleased rather than blinking. An egg has no face,
+   so it keeps its own frames and just shakes. */
+.dt-pet-frames.is-happy:not(.is-egg) .dt-happy-frame { opacity: 1; }
+.dt-pet-frames.is-happy .dt-blink-frame { animation: none; opacity: 0; }
+
+/* A heart, rising four sprite pixels and gone. Keyed on the tap count in the markup,
+   so tapping again mid-rise remounts it and starts the rise over. */
+.dt-room-heart {
   position: absolute;
-  left: 50%;
-  bottom: -6px;
-  transform: translateX(-50%);
-  width: 4px;
-  height: 4px;
-  background: var(--accent);
+  image-rendering: pixelated;
+  pointer-events: none;
+  animation: dt-heart-rise 1.1s step-end forwards;
 }
-@keyframes dt-wander {
-  0%     { transform: translate(0, 0); }
-  25%    { transform: translate(var(--drift), -5px); }
-  50%    { transform: translate(calc(var(--drift) * 0.4), 4px); }
-  75%    { transform: translate(calc(var(--drift) * -0.7), -3px); }
-  100%   { transform: translate(0, 0); }
+@keyframes dt-heart-rise {
+  0%       { transform: translateY(0); opacity: 1; }
+  20%      { transform: translateY(calc(-1px * var(--s))); }
+  40%      { transform: translateY(calc(-2px * var(--s))); }
+  60%      { transform: translateY(calc(-3px * var(--s))); }
+  80%      { transform: translateY(calc(-4px * var(--s))); opacity: 1; }
+  100%     { opacity: 0; }
+}
+/* Reduced motion: nothing bobs, blinks, wanders, hops or rises. Petting still shows
+   the happy face — that is an opacity, not an animation — and the heart has to lose
+   its animation outright, since a filled-forwards rise with no duration would land on
+   its last frame and be invisible. */
+@media (prefers-reduced-motion: reduce) {
+  .dt-room-heart { animation: none; }
 }
 
 /* The album: one row per species, a thumbnail per stage reached. Only pictures you

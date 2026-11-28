@@ -346,59 +346,77 @@ the slot can't disagree about what you know.
 
 ### The room
 
-At the top of the tab is a **room**, with a hatch half on the left and a play half on the
-right. Eggs wait in the nest; hatched creatures play on the mat. Only hatched creatures
-walk, an opened egg sits there so the room isn't empty while you're incubating, and an
-unopened one stays out of it because you don't know what's in it.
+At the top of the tab is a **room**: a papered wall, a brick dado, a nest on the left and
+a carpet on the right. The art is supplied as pixel art on a **128×72 base canvas**, drawn
+at a whole-number scale with `image-rendering: pixelated` — nothing is ever drawn at a
+fraction of a pixel.
 
-**The two halves are a concept, not furniture.** Neither is captioned and nothing is drawn
-between them: where the nest and the mat are is what says it, and a label on each would be
-the app explaining its own furniture. There are no words in the room at all.
+**The scale is a media query.** `--s` is 3 wherever the whole 128px scene fits (384px of
+screen and up, which is every iPhone from the 14 onward) and 2 below it. The room is
+full-bleed, breaking out of the page's gutters to the container's edges: at ×3 the scene
+is 384px wide and the gutters would leave only 362. Edge to edge it is also the right
+shape — 134 base pixels at 402, against the 128 it was drawn at — and the wallpaper tile
+repeats to cover the difference. At 480, the container's maximum, it is 160.
 
-The zone table lives in `HatcheryPanel` and is handed to CSS as custom properties rather than
-written out twice, so the nest is drawn at the middle of the band eggs stand in and the two
-can't drift apart as the layout is tuned.
+**Seven layers**, back to front: the wallpaper tile, the nest's back half, the carpet, the
+shadow under whoever is on it, the pets, the nest's **front rim**, and a heart when you pet
+one. The rim is a layer of its own for one reason: it goes *over* the egg, which is what
+makes the egg sit inside the nest rather than on top of it. That is the one place the
+painter's order is set by hand rather than by depth.
 
-**Creatures blink**, every few seconds, with their eyes actually closed: each sprite has a
-second drawn frame, and the blink is that frame laid over the first and uncovered for a
-sixth of a second. It can be revealed rather than cross-faded because the pair share a
-canvas and differ only in the eyes, so the top frame covers the one beneath wherever it is
-drawn at all — one animation, no second timeline to drift out of step.
+The nest and the carpet are placed by **proportion** — a quarter and seven tenths of the
+way across — rather than by their drawn x, so the scene spreads with the screen instead of
+sitting in a 128px island. The art is drawn to suit: a nest and the egg in it share a
+centre, and so do a carpet, its shadow and the pet standing on it, which is what lets one
+number place all three.
 
-An egg has no eyes, so its second frame is the whole shape nudged a pixel: the same
-machinery **wobbles** it.
+**Who is in it.** The pet on show stands where the art was drawn for it — in the nest if
+it is still an egg, on the carpet once it has hatched — and stays put, since a pet that
+wandered off would leave its shadow behind. Everything else you have hatched mills about on
+the floor around it, spread evenly along the half it is *not* standing in. Evenly, not by
+hash: a seeded x put a cat eight pixels behind a fox, which at this size is a cat you
+cannot see at all. The room is 134 base pixels wide and a sprite is 24 of them; there is
+not enough floor to leave placement to a hash.
 
-The period and offset are seeded per creature, in **tenths** of a second. Whole seconds gave
-six periods and seven offsets, and three creatures found a collision on the first try — the
-same lesson as the stacked residents, one layer down.
+Who is in front follows who is standing lower, as before.
 
-**The pet in the slot blinks too** — it is the one you are looking at while you feed it. Both
-places render the same `Pet` component and take their seed from `seedFromId`, so a creature
-keeps one rhythm whether you are watching it in the room or in the slot, rather than
-appearing twice on screen blinking at two different times.
+**The art is images, not `<Pixel>` sprites**, which is the one place in the app that is
+true. Three reasons: the wallpaper is a dotted-and-bricked texture that run-collapsing
+barely dents, so a room would be a couple of thousand SVG rects per theme; the art is
+pre-themed, so there is nothing for CSS tokens to do; and every file is under a kilobyte,
+so Vite inlines each as a data URI and the app still makes **no image requests** and still
+works offline from the first paint. A colour theme swaps the wallpaper tile and nothing
+else — the nest, the carpet, the shadow and the heart are the same in all four rooms.
 
-**Who is in front** follows who is standing lower: `z-index` is the resident's `top`, so two
-creatures sharing a patch of mat read as one in front of the other rather than as a drawing
-order nobody chose.
+`src/room.js` holds both the art and the numbers that place it, so they cannot drift apart.
 
-**Eggs are laid out, creatures are scattered.** A creature's spot, roam and gait all come from
-a hash of its id, so it keeps them across re-renders instead of teleporting on every repaint.
-That hash is an **avalanche mix, not `h * 31 + char`**: `genId()` is a timestamp plus a short
-random suffix, so two creatures bought in the same session differ in a character or two, and
-a weak hash put them within a couple of percent of each other — the room looked like one
-stacked pile. Eggs get no hash for their x: they are spaced evenly across the nest in
-collection order, because seeded spots in a band that narrow piled two eggs on top of each
-other often enough to look like a bug, and eggs in a nest sit in a row anyway.
+### Idling, and petting
 
-`left` is the **middle** of a resident, not its left edge — the sprites are 12 to 21 pixels
-wide, and a shared left edge put a tall thin egg and a wide cat in visibly different places
-within the same band. The wander animation is therefore on an inner element, since the outer
-is already using its transform to centre the sprite.
+Each stage has **three drawn frames**: open, blink, and a happy face with `^^` eyes and a
+blush. An egg has no eyes, so its three are a still and a one-pixel wobble each way.
 
-Wall, rail and floor are hard-stop CSS gradients; the nest and ball are sprites. The first
-version tiled both surfaces with small alternating squares, which is the pattern every image
-editor uses to mean *nothing here* — the room read as a missing background. Striped paper and
-grouted tiles say wall and floor instead.
+Idle is a blink every four seconds or so and a one-pixel bob every 1.6s, both seeded per
+pet in tenths of a second so a roomful is not in time. Everything is `step-end`: a sprite
+that glides between positions is the one thing that would give away that this is a web
+page.
+
+**Tapping a pet pets it.** Each one is a real `<button>` labelled *Pet the fox*. For 1.3s
+it wears the happy face, hops twice, and a heart rises four pixels above its head and
+vanishes — the heart's position per mascot and stage comes from the head anchors in
+`src/room.js`. An egg has no face to change, so it shakes instead and still gets a heart.
+Tapping again restarts the reaction; the heart is keyed on the tap count, which is what
+remounts it so the rise starts over.
+
+Three elements carry one transform each — the outer centres the sprite on its spot, the
+next wanders, the third bobs or hops — because an element has only the one and the later
+animation would simply replace the earlier. The hop and the shake beat the bob on
+specificity, which is how one element plays one of three animations without any of them
+knowing about the others.
+
+**Reduced motion**: nothing bobs, blinks, wanders, hops or rises. Petting still shows the
+happy face, which is an opacity rather than an animation, and the heart still appears — it
+has to lose its animation outright, since a filled-forwards rise with no duration would
+land on its last frame and be invisible.
 
 ### Pacing and price
 
@@ -538,8 +556,8 @@ runs a month of game actions and asserts the `days` blob comes out byte-identica
 
 ### The art
 
-`src/pixels.js` holds all sixteen creature sprites — **two frames each** — as a palette plus
-one string per row. A few KB gzipped, no image requests, crisp at any size through `<Pixel>`,
+`src/pixels.js` holds all sixteen creature sprites — **three frames each** — as a palette
+plus one string per row. A few KB gzipped, no image requests, crisp at any size through `<Pixel>`,
 and a redraw replaces that one file. They keep their own palettes rather than being
 recoloured per theme: they are drawn artwork, and each carries its own outline, so they read
 on every palette. `alt` is the second frame against the same palette: eyes closed, or for an
@@ -548,10 +566,10 @@ egg the whole shape nudged a pixel.
 It is generated from 32 transparent 24×24 PNGs, and **three properties of that source are
 load-bearing**. A redraw should keep all three:
 
-- **One canvas size for everything.** The frames of a pair then stack exactly, which is what
-  lets the blink be one drawing over another instead of a swap; and the stages sit at their
-  true relative sizes, a kid smaller than an adult because it is drawn smaller rather than
-  because `<Pixel>` was handed a number.
+- **One canvas size for everything.** A stage's three frames then stack exactly, which is
+  what lets the blink be one drawing over another instead of a swap; and the stages sit at
+  their true relative sizes, a kid smaller than an adult because it is drawn smaller rather
+  than because `<Pixel>` was handed a number.
 - **Bottom-aligned.** Every creature stands on the canvas's last row, so one placement rule
   puts any shape's feet on the floor.
 - **A real alpha channel.** The first set of these was recovered from a flat sheet, where
@@ -559,6 +577,12 @@ load-bearing**. A redraw should keep all three:
   colour got the frog's eyes, the cat's muzzle and Inky's page wrong, since those are white
   *paint* rather than holes, which is invisible on a light background and obvious on Dracula.
   With alpha there is nothing to guess.
+
+`<Pixel>` resolves `frame` against the sprite and falls back to the first. It read
+`frame === 'alt' && sprite.alt` while there were only two, which quietly drew the *open*
+frame when asked for the happy one — a sprite that animated perfectly and showed nothing.
+The art-as-data pass now asserts all three frames are different drawings, which is what
+caught it.
 
 Because the canvas is uniform, `<Pixel>` has to be told which of two things `size` means.
 `fit="content"`, the default, crops to the drawn pixels so a picture **fills the slot it is
