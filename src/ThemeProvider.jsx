@@ -1,4 +1,4 @@
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useMemo } from 'react';
 import { COLOR_THEMES, THEME_IDS, DEFAULT_THEME_ID, getColorTheme } from './themes';
 import { usePersistedPreference } from './usePersistedPreference';
 
@@ -64,11 +64,15 @@ export function ThemeProvider({ children }) {
 
   const theme = getColorTheme(themeId);
 
-  return (
-    <ThemeContext.Provider value={{ theme, themeId, setThemeId, themes: COLOR_THEMES }}>
-      {children}
-    </ThemeContext.Provider>
+  // Memoized, as LanguageProvider's is. Built fresh on every render it was a new object
+  // each time this re-rendered, and every component using the theme re-rendered with it
+  // whether or not the theme had changed.
+  const value = useMemo(
+    () => ({ theme, themeId, setThemeId, themes: COLOR_THEMES }),
+    [theme, themeId, setThemeId],
   );
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme() {

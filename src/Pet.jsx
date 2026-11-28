@@ -1,7 +1,7 @@
 import React from 'react';
 import Pixel from './Pixel';
 import { hasAltFrame, headAnchor } from './pixels';
-import { seedAt } from './game';
+import { seedAt } from './seeds';
 import heartArt from './assets/heart.png';
 
 // A creature, drawn and alive: three frames stacked, blinking on its own rhythm,

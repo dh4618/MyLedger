@@ -7,7 +7,8 @@ import { spriteFor, contentBox, MYSTERY_EGG, PIXEL_STAR_SMALL } from './pixels';
 import { ROOM, LAYER, spanAt, freeFloor, spreadAlong, clutchSpots } from './items';
 import { roomScene } from './room';
 import { useTheme } from './ThemeProvider';
-import { stars, collection, activeEntry, progressOf, nextStage, stageOf, album, isPinned, residents, knownSpecies, seedAt, seedFromId, FEED_COST } from './game';
+import { stars, collection, activeEntry, progressOf, nextStage, stageOf, album, isPinned, residents, knownSpecies, FEED_COST } from './game';
+import { seedAt, seedFromId } from './seeds';
 
 // ---- the room ----
 //

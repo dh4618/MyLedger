@@ -8,7 +8,7 @@
    and loading screens always painted the light palette. Now they are real CSS,
    selected by a `data-theme` attribute that index.html sets before React boots.
 
-   Adding a theme means: a block here, plus an entry in COLOR_THEMES in themes.jsx
+   Adding a theme means: a block here, plus an entry in COLOR_THEMES in themes.js
    and in the map inside index.html.
 
    Colour choice and mascot choice are independent settings. `data-theme` carries

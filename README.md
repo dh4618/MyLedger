@@ -304,7 +304,7 @@ rather than International Style, so it takes a grotesque with `--display-trackin
 
 Adding a palette takes three edits:
 1. A `[data-theme="<id>"]` block of tokens in `src/theme.css`.
-2. An entry in `COLOR_THEMES` in `src/themes.jsx` (name key, `themeColor`, `statusBar`).
+2. An entry in `COLOR_THEMES` in `src/themes.js` (name key, `themeColor`, `statusBar`).
 3. The id and its background in the small map in the inline `<script>` in `index.html` —
    that script applies the saved theme before React boots, which is what stops the app
    flashing the wrong colours on launch.
@@ -759,6 +759,22 @@ The storage keys and data shapes are identical, so it transfers as-is.
 
 ## Notes
 
+- **Where things are.** Rules with no React in them live in plain modules, each with a
+  node suite: `game.js` (the hatchery), `items.js` (the room's catalogue), `pixels.js`
+  (the sprites), `schedule.js` (when a repeating task happens), `seeds.js` (the stable
+  random numbers behind each pet's habits), `report.js` and `streak.js`. Each tab is its
+  own component — `HatcheryPanel`, `StorePanel`, `ReportPanel` — and the day page's row,
+  the month picker and a goal's detail are `TaskRow`, `CalendarPicker` and `GoalDetail`.
+- **`Ledger.jsx` is still the biggest file by far, and that is the next thing to fix.** It
+  holds every piece of state the app has — tasks, goals, the hatchery, the open sheet, the
+  task form, the star flights — plus the handlers for all of them, which is why
+  `GoalDetail` takes some forty props: every one is state that lives in Ledger. Moving the
+  JSX out further would only move that problem. The fix is to split the *state* by what
+  it is about: a `useTasks` hook owning days, repeats, presets and `getTasksForDate`; a
+  `useGoals` hook; a `useHatchery` hook owning the game blob and its handlers. Each tab and
+  sheet then takes what it needs from one of those, and Ledger becomes the layout and the
+  tab bar. It is a mechanical change with a lot of surface, so it wants its own pass, with
+  the browser suites run against it at every step.
 - Data model is deliberately simple: one `kv` row per key per user. `all-days` holds the
   entire day history as a single JSON blob, which keeps request counts low. If it ever grows
   unwieldy (many years in), splitting it per-year would be the natural next step.

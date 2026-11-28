@@ -7,8 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node test/game.test.mjs",
-    "test:browser": "node test/browser/run.mjs"
+    "test": "node test/run.mjs .",
+    "test:browser": "node test/run.mjs browser"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
