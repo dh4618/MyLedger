@@ -258,9 +258,13 @@ async function run() {
       JSON.stringify(L.pets.map((p) => [p.left, p.right, p.bottom])));
     check('everyone stands on the floor',
       L.pets.every((p) => p.bottom > 46 * L.scale), JSON.stringify(L.pets.map((p) => p.bottom)));
+    // On the floor. The eggs are in the nest, which has an order of its own (checked
+    // with the clutch) and is a different place: nobody on the floor stands where an
+    // egg sits, so which of the two is drawn first never shows.
+    const afloor = L.pets.filter((p) => !/Egg/.test(p.title));
     check('whoever is lower down is in front',
-      L.pets.every((a) => L.pets.every((b) => a.cy <= b.cy || a.z >= b.z)),
-      JSON.stringify(L.pets.map((p) => [Math.round(p.cy), p.z])));
+      afloor.every((a) => afloor.every((b) => a.cy <= b.cy || a.z >= b.z)),
+      JSON.stringify(afloor.map((p) => [Math.round(p.cy), p.z])));
 
     // ...and they actually move. The class being on the right element is not the
     // same thing: @keyframes dt-wander went missing in a CSS splice while the
@@ -399,6 +403,85 @@ async function run() {
     });
     check('feeding one egg does not shuffle the clutch',
       JSON.stringify(before) === JSON.stringify(after), JSON.stringify([before, after]));
+  }
+
+  // ---- nothing in the room is ever cut off ----
+  //
+  // A frog was: its tap area was clipped to its drawn pixels, the clip stayed put while
+  // the walk moved the frog, and the frog slid out of its own clip and lost a side. The
+  // tap area now rides along with the pet and nothing is clipped. So: no clip-path
+  // anywhere in the room, and every sprite wholly inside it at both ends of its walk,
+  // however many pets there are, at x3 and at x2.
+  {
+    const pool = [
+      { id: 'c1', species: 'frog', progress: ADULT_AT }, { id: 'c2', species: 'cat', progress: YOUNG_AT },
+      { id: 'c3', species: 'inky', progress: ADULT_AT }, { id: 'c4', species: 'cat', progress: KID_AT },
+    ];
+    for (const width of [402, 375]) {
+      for (const n of [1, 2, 4]) {
+        const { browser, page, errors } = await launch({
+          viewport: { width, height: 874 },
+          seed: seed({ baseline: 0, spent: 0, icon: null, owned: ['cushion'], activeId: 'fox',
+            eggs: [{ id: 'e1', species: 'frog', progress: 0 }, { id: 'e2', species: 'fox', progress: 0 }],
+            creatures: [{ id: 'fox', species: 'fox', progress: ADULT_AT }, ...pool.slice(0, n)] }),
+        });
+        await openPet(page);
+        const seen = [];
+        for (const f of [0, 0.25, 0.5, 0.75]) {
+          seen.push(await page.evaluate((frac) => {
+            document.getAnimations().forEach((a) => {
+              if (a.animationName === 'dt-wander') { a.pause(); a.currentTime = a.effect.getComputedTiming().duration * frac; }
+            });
+            const room = document.querySelector('.dt-room').getBoundingClientRect();
+            return {
+              clipped: [...document.querySelectorAll('.dt-room, .dt-room *')].filter((e) => getComputedStyle(e).clipPath !== 'none').length,
+              outside: [...document.querySelectorAll('.dt-resident .dt-pet-frames > .dt-pixel')].filter((svg) => {
+                const r = svg.getBoundingClientRect();
+                return r.left < room.left - 0.5 || r.right > room.right + 0.5 || r.top < room.top - 0.5 || r.bottom > room.bottom + 0.5;
+              }).map((svg) => svg.closest('.dt-resident').dataset.pet),
+            };
+          }, f));
+        }
+        check(`${width}px, ${n} besides the fox: nothing in the room is clipped`, seen.every((x) => x.clipped === 0),
+          JSON.stringify(seen.map((x) => x.clipped)));
+        check(`${width}px, ${n} besides the fox: every pet stays inside the room all through its walk`,
+          seen.every((x) => x.outside.length === 0), JSON.stringify(seen.map((x) => x.outside)));
+        check(`${width}px, ${n}: no errors`, errors.length === 0, errors.join(' | '));
+        await browser.close();
+      }
+    }
+  }
+
+  // ---- two pets and a fox on the rug: apart, not on top of each other ----
+  //
+  // The screenshot this came from had a frog standing half inside a fox. One other pet
+  // now goes as far from the one on show as the floor allows, so their drawn pixels do
+  // not touch at all — at any point in the walk.
+  {
+    const { browser, page, errors } = await launch({
+      seed: seed({ baseline: 0, spent: 0, icon: null, activeId: 'fox',
+        eggs: [{ id: 'e1', species: 'cat', progress: 0 }],
+        creatures: [{ id: 'frog', species: 'frog', progress: ADULT_AT }, { id: 'fox', species: 'fox', progress: ADULT_AT }] }),
+    });
+    await openPet(page);
+    const touching = [];
+    for (const f of [0, 0.25, 0.5, 0.75]) {
+      touching.push(await page.evaluate((frac) => {
+        document.getAnimations().forEach((a) => {
+          if (a.animationName === 'dt-wander') { a.pause(); a.currentTime = a.effect.getComputedTiming().duration * frac; }
+        });
+        // The tap patch is exactly the box of drawn pixels, so it is what "touching" means.
+        const box = (id) => document.querySelector(`.dt-resident[data-pet="${id}"] .dt-resident-hit`).getBoundingClientRect();
+        const a = box('frog'); const b = box('fox');
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      }, f));
+    }
+    check('the frog and the fox never overlap', touching.every((x) => !x), JSON.stringify(touching));
+    const nest = await page.locator('.dt-room-piece[data-art="nestBack"]').evaluate((el) => el.getBoundingClientRect().right);
+    const frog = await page.locator('.dt-resident[data-pet="frog"] .dt-resident-hit').evaluate((el) => el.getBoundingClientRect().left);
+    check('and the frog stands near the nest, at the near end of the play area', frog - nest < 8 * 3, `${frog - nest}px from the nest`);
+    check('no errors', errors.length === 0, errors.join(' | '));
+    await browser.close();
   }
 
   // ---- petting ----

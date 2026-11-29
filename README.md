@@ -61,12 +61,14 @@ npm run test:browser -- room   # only the browser suites whose name contains "ro
 ```
 
 `npm test` is plain Node with no dependencies, and runs in a couple of seconds. It covers
-`src/game.js`, `src/items.js`, `src/pixels.js`, `src/schedule.js` and `src/seeds.js` —
-the parts with no React in them, which is where most of the rules live.
+`src/game.js`, `src/items.js`, `src/pixels.js`, `src/schedule.js`, `src/seeds.js`,
+`src/goals.js` and `src/dayView.js` — the parts with no React in them, which is where
+most of the rules live.
 
-`npm run test:browser` drives the real app in Chromium: the day page, the hatchery, the
-room, the store, the star flight, every theme, both languages, and whether what you have
-survives a backup, a sign-out and the app being closed mid-write. It needs a browser for
+`npm run test:browser` drives the real app in Chromium: the day page and the task form,
+goals and a goal's page, the hatchery, the room, the store, the star flight, every theme,
+both languages, and whether what you have survives a backup, a sign-out, the app being
+closed mid-write, a write the server refuses and a load that fails. It needs a browser for
 Playwright, once per machine:
 
 ```bash
@@ -225,7 +227,8 @@ Two things worth knowing if you touch this:
 - **Keep keys in parity.** Every key must exist in both dictionaries. Nothing enforces
   this at build time; the check is in the verification script.
 - **`t` is the translate function, so don't shadow it.** Two `.map()` callbacks in
-  `Ledger.jsx` deliberately use `task` and `th` as their parameter names for this reason.
+  `DayPage.jsx` and `SettingsSheet.jsx` deliberately use `task` and `th` as their
+  parameter names for this reason.
 
 Chinese glyphs come from the system (Yuanti SC and PingFang SC on iOS, Microsoft YaHei on
 Windows) rather than a downloaded webfont, so the Chinese UI costs no extra bytes and still
@@ -445,26 +448,35 @@ rim is 22 base pixels across and an egg is 12, so two just fit and three cannot.
 by **id**, not by progress: the collection sorts by how grown things are, and a clutch that
 reshuffled itself every time you fed one of them would be a strange thing to watch.
 
-**Everything hatched is in the play area**, which is the floor that is not the nest's end
-of the room. The one on show stands on the carpet and stays put, since a pet that wandered
-off would leave its shadow behind. The rest mill about on whatever floor is left, spread
-evenly along it. Evenly, not by hash: a seeded x put a cat eight pixels behind a fox, which
-at this size is a cat you cannot see at all.
+**Everything hatched is in the play area**, which is the floor from just past the nest to
+the far wall. The one on show stands on the carpet and stays put, since a pet that
+wandered off would leave its shadow behind. The rest stand **as far apart as the floor
+allows**: with the one on show fixed in place, every way of splitting the others between
+its two sides is tried, and the one whose closest pair is furthest apart wins
+(`spreadOut` in `items.js`). So one other pet goes to the far end of the floor from the one
+on show, not beside it. Evenly, not by hash: a seeded x once put a cat eight pixels behind
+a fox, which at this size is a cat you cannot see at all.
 
-What floor is left is **worked out, not tuned**. A nest is `solid`, and that one is
-absolute — no amount of crowding makes the nest's end of the room into play area. The spot
-the one on show is standing on *does* give way, by degrees, because the room is 128 base
-pixels across at its narrowest and the pets will not always fit beside each other: keep
-well clear of it, then merely clear, then share. Sharing reads as one pet in front of
-another, since they stand at different depths. Two hand-tuned percentage bands used to say
-all this, and they had a cat standing in the nest.
+They stand at **two depths**, `ROOM.lanes.back` and `.front`, alternating outward from the
+one on show and starting at the back (`lanesFor`). Neighbours are then never at the same
+depth, so where a crowded room does make them overlap, one is clearly behind the other
+rather than the two merging into one shape. Whoever stands lower is drawn in front.
+
+The floor maths takes the room's **real width**, measured: it is as wide as the screen —
+134 base pixels on a 402pt phone, 187 on a 375pt one at x2 — and worked out against the
+narrowest it can be (128), the nest took up more floor than it does and everyone was
+squeezed into the far corner. The edges allow for the walk as well as the sprite, so a pet
+at the wall is never walked into it and cut off; the walk itself is a gentle sway
+(`WALK_SWAY`), short enough not to carry a pet into its neighbour.
 
 **A tap lands on the creature, not on its canvas.** Every sprite is drawn on a 24×24 box
 with a margin, and in the nest those boxes overlap almost completely — three eggs sit
 within 14 base pixels of each other, so the one in front would swallow every tap meant for
-the two behind it. Each resident is clipped sideways to its own drawn pixels with
-`clip-path`, which takes pointer events with it. The clip is pulled well above the box so
-the heart, which floats over the head, is neither clipped nor made untappable.
+the two behind it. So the button itself lets taps through, and an invisible patch over the
+pixels the creature draws takes them, inside the element that walks so that it walks too.
+This was a `clip-path` on the button, which worked until a pet walked: the clip stayed
+where the pet had been and sliced a side off it as it moved. Nothing in the room is
+clipped now, and a test holds every sprite inside the room through every part of its walk.
 
 > One thing worth knowing: there is no spot on this floor a decoration is always visible
 > in. The gap between the nest and the rug looks like one and is in fact where the pets
@@ -640,8 +652,8 @@ and the counter squeezes as it arrives.
 **It is a throw, not a slide.** Three nested elements, one motion each: the outer carries the
 star along the straight line between the two points, the middle adds the rise and fall that
 bends that line into an arc, and the sprite does the pop and the blink. The lift is computed
-from the distance in `launchStar`, so a tick near the counter is a flick and one from the
-bottom of a long day is a proper lob. A single keyframe set would have to spell the parabola
+from the distance in `useStarFlights` (`StarFlights.jsx`), so a tick near the counter is a
+flick and one from the bottom of a long day is a proper lob. A single keyframe set would have to spell the parabola
 out position by position in px, with the height baked in.
 
 **The star and the +1 are drawn, not icons**, and the motion is **stepped** — the travel hops
@@ -782,26 +794,39 @@ The storage keys and data shapes are identical, so it transfers as-is.
 - **Where things are.** Rules with no React in them live in plain modules, each with a
   node suite: `game.js` (the hatchery), `items.js` (the room's catalogue), `pixels.js`
   (the sprites), `schedule.js` (when a repeating task happens), `seeds.js` (the stable
-  random numbers behind each pet's habits), `report.js` and `streak.js`. Each tab is its
-  own component — `HatcheryPanel`, `StorePanel`, `ReportPanel` — and the day page's row,
-  the month picker and a goal's detail are `TaskRow`, `CalendarPicker` and `GoalDetail`.
-- **`Ledger.jsx` is still the biggest file by far, and that is the next thing to fix.** It
-  holds every piece of state the app has — tasks, goals, the hatchery, the open sheet, the
-  task form, the star flights — plus the handlers for all of them, which is why
-  `GoalDetail` takes some forty props: every one is state that lives in Ledger. Moving the
-  JSX out further would only move that problem. The fix is to split the *state* by what
-  it is about: a `useTasks` hook owning days, repeats, presets and `getTasksForDate`; a
-  `useGoals` hook; a `useHatchery` hook owning the game blob and its handlers. Each tab and
-  sheet then takes what it needs from one of those, and Ledger becomes the layout and the
-  tab bar. It is a mechanical change with a lot of surface, so it wants its own pass, with
-  the browser suites run against it at every step.
+  random numbers behind each pet's habits), `goals.js` (a goal's colour and kind),
+  `dayView.js` (how the day page sorts and counts), `report.js` and `streak.js`.
+- **What the app knows lives in hooks, one per subject.** `useGoals`, `useTasks` (the day
+  log, repeats and presets, `getTasksForDate`, and everything you can do to a task) and
+  `useHatchery` (the game blob, its rules and the app's face). They write through
+  `useStore`, which owns the server: the retrying write, the "not saving" banner, the
+  latch that refuses every write after a failed load, and the first load itself.
+  `useTasks` takes the goals, because tasks belong to them — unticking a step of an
+  achieved goal reopens it, and a project can be achieved only once nothing under it is
+  outstanding — so the hooks are created goals, then tasks, then the hatchery, which
+  earns its stars from the task count.
+- **Each page and sheet asks the hooks itself.** `DayPage`, `HatcheryPanel`, `StorePanel`
+  and `ReportPanel` are the tabs; `TaskForm`, `SettingsSheet` (with `GoalDetail` inside
+  it), the backup sheets in `BackupModals`, `ConfirmDialog` and `CalendarPicker` are the
+  sheets; `TaskRow` is a day's row and `StarFlights` the stars in the air. `Ledger.jsx` is
+  what is left: the header, the tab bar, and which tab, day, filter and sheet are open.
+  `GoalDetail` used to take some forty props, every one of them state that lived in
+  Ledger; it now takes the two hooks and asks them.
 - Data model is deliberately simple: one `kv` row per key per user. `all-days` holds the
   entire day history as a single JSON blob, which keeps request counts low. If it ever grows
   unwieldy (many years in), splitting it per-year would be the natural next step.
   The theme is another key, `theme`, holding a bare id string, and the hatchery another,
-  `game` — neither needed a schema change. **Anything added here also has to go into
-  Export and Restore** (`openExportModal` and the restore path in `Ledger.jsx`), or a restore
-  silently wipes it.
+  `game` — neither needed a schema change.
+- **Each key is declared once, by the hook it belongs to.** `useStoredValue` (written whole
+  on every change) or `useDurableValue` (batched and mirrored, below) says where the key
+  lives, its name in a backup, what an empty account starts with and what a backup must
+  hold for it to be restored. The first load, Export, Restore and sign-out's last flush
+  all walk those declarations (`useLoad`, `backupOf`, `restoreInto` and `flushPending`
+  in `useStore.js`), so a new key is loaded, backed up and restored with nothing else to
+  remember. It used to be four hand-written lists, and the hatchery was missed in two of
+  them: a backup carried no pets, and sign-out dropped an unsent feed. The theme and
+  language are the exception — they are preferences on their own path, and not in a
+  backup.
 - `src/storage.js` is the only file that reads or writes data, and so the only one that
   knows about the `kv` table. Swapping to a different store later means rewriting that one
   file. Signing in and out is a separate concern and talks to Supabase's auth directly,
@@ -907,7 +932,7 @@ The storage keys and data shapes are identical, so it transfers as-is.
     still running is labelled *so far*.
   - `src/report.js` is pure — no React, no storage, no Intl — which is why most of its
     behaviour can be asserted in plain node. `src/dates.js` holds the date arithmetic it
-    and `Ledger.jsx` share; it exists so the report doesn't have to import the god
+    shares with the rest of the app; it exists so the report doesn't have to import a
     component to ask what day it is.
 - The goal pills row shows only goals with tasks on the day you're viewing, plus whichever
   is currently filtered. Without that, every long-term project would sit in the row forever.

@@ -7,7 +7,7 @@ import {
 } from '../src/game.js';
 // The catalogue is pure on purpose — this suite reads it in plain node, which is why
 // the art lives in src/room.js and the numbers do not.
-import { ITEMS, SLOTS, FOR_SALE, LAYER, ROOM, itemById, defaultIn, itemsIn, clutchSpots } from '../src/items.js';
+import { ITEMS, SLOTS, FOR_SALE, LAYER, ROOM, itemById, defaultIn, itemsIn, clutchSpots, playArea, spreadOut, lanesFor, WALK_SWAY } from '../src/items.js';
 import { SPRITES, SPECIES_IDS, STAGES, PIXEL_ALPHABET, hasAltFrame, spriteFor, MYSTERY_EGG, headAnchor, contentBox } from '../src/pixels.js';
 
 // Boundaries come from STAGE_AT, never from literals: what these assert is "one below a
@@ -653,6 +653,70 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
   check('an unknown species falls back to the mystery egg', spriteFor('nope', 'adult') === MYSTERY_EGG);
   check('an unknown stage falls back to that species egg', spriteFor('fox', 'nope') === SPRITES.fox.egg);
   check('the furniture has no second frame', !hasAltFrame({ w: 1, h: 1, palette: ['#000'], rows: ['0'] }));
+}
+
+
+// ---- where the pets who are not on show stand ----
+//
+// As far apart as the floor allows, at alternating depths, and never so near a wall
+// that their walk takes them through it. The floor maths takes the room's real width:
+// it assumed the narrowest the room can be, which squeezed everyone into the far corner
+// of every wider one.
+{
+  const nest = { at: defaultIn('nest').at, width: defaultIn('nest').pieces[0].w };
+  const carpetAt = defaultIn('carpet').at;
+  const reach = ROOM.sprite / 2 + Math.ceil((ROOM.sprite * WALK_SWAY.max) / 100);
+  for (const W of [128, 134, 160, 187]) {
+    const [lo, hi] = playArea(nest, W);
+    check(`${W}px room: the play area starts just past the nest`,
+      Math.abs(lo * W - (nest.at * W + nest.width / 2 + ROOM.sprite / 3)) < 1e-9, `${lo * W}`);
+    check(`${W}px room: a pet at either end, walking, stays inside the room`,
+      lo * W - reach >= 0 && hi * W + reach <= W + 1e-9, JSON.stringify([lo * W, hi * W, reach]));
+  }
+  // The case in the screenshot: one pet besides the fox on the rug. It goes to the far
+  // end of the floor from the fox, not next to it.
+  const area = playArea(nest, 134);
+  const [one] = spreadOut(1, area, carpetAt);
+  check('one other pet goes as far from the one on show as the floor allows',
+    Math.abs(one - carpetAt) === Math.max(carpetAt - area[0], area[1] - carpetAt), String(one));
+  check('which keeps the two sprites wholly apart in a 134px room',
+    Math.abs(one - carpetAt) * 134 >= ROOM.sprite, String(Math.abs(one - carpetAt) * 134));
+
+  // More of them: nobody nearer anyone than they have to be.
+  for (let n = 1; n <= 6; n += 1) {
+    const xs = spreadOut(n, area, carpetAt);
+    const all = [...xs, carpetAt].sort((a, b) => a - b);
+    const gaps = all.slice(1).map((x, i) => x - all[i]);
+    check(`${n} pets: one spot each, in order, inside the play area`,
+      xs.length === n && xs.every((x, i) => !i || x >= xs[i - 1]) && xs.every((x) => x >= area[0] - 1e-9 && x <= area[1] + 1e-9));
+    // No other split of them between the two sides does better at the closest pair.
+    let best = 0;
+    for (let left = 0; left <= n; left += 1) {
+      const dl = left ? (carpetAt - area[0]) / left : Infinity;
+      const dr = n - left ? (area[1] - carpetAt) / (n - left) : Infinity;
+      best = Math.max(best, Math.min(dl, dr));
+    }
+    check(`${n} pets: the closest pair is as far apart as any arrangement allows`,
+      Math.abs(Math.min(...gaps) - best) < 1e-9, `${Math.min(...gaps)} vs ${best}`);
+  }
+  check('with nobody on show, they spread wall to wall', JSON.stringify(spreadOut(3, [0.2, 0.8])) === JSON.stringify([0.2, 0.5, 0.8]));
+  check('and one alone stands in the middle', spreadOut(1, [0.2, 0.8])[0] === 0.5);
+  check('nobody, nowhere', spreadOut(0, area, carpetAt).length === 0);
+
+  // Depths: neighbours never share one.
+  const xs = spreadOut(5, area, carpetAt);
+  const lanes = lanesFor(xs, carpetAt);
+  check('every pet gets a row', lanes.every((l) => l === 'back' || l === 'front'), JSON.stringify(lanes));
+  const byX = xs.map((x, i) => [x, lanes[i]]).sort((a, b) => a[0] - b[0]);
+  const sameSide = (a, b) => (a[0] < carpetAt) === (b[0] < carpetAt);
+  check('neighbours on the same side of the one on show stand at different depths',
+    byX.every((p, i) => !i || !sameSide(p, byX[i - 1]) || p[1] !== byX[i - 1][1]), JSON.stringify(byX));
+  check('and whoever stands next to the one on show stands behind it',
+    byX.filter((p) => p[0] < carpetAt).slice(-1).concat(byX.filter((p) => p[0] >= carpetAt).slice(0, 1)).every((p) => p[1] === 'back'));
+  check('both rows are on the floor, and inside the room with a hop and a walk',
+    ROOM.lanes.back + ROOM.sprite > ROOM.floorTopY && ROOM.lanes.front + ROOM.sprite + 1 <= ROOM.base.h && ROOM.lanes.back - 2 >= 0);
+  check('the back row is further back than the one on show, the front row nearer',
+    ROOM.lanes.back < defaultIn('carpet').seat.y && ROOM.lanes.front > defaultIn('carpet').seat.y);
 }
 
 console.log(`\n${pass}/${pass + fail} passed`);

@@ -19,7 +19,7 @@ async function currentUserId() {
   // This used to call getUser(), which is a network round-trip to /auth/v1/user,
   // on every single get/set/delete/list. That made a cold load four extra
   // requests deep and meant any network hiccup surfaced as "Not signed in" and
-  // tripped the write lock in Ledger.
+  // tripped the write lock in useStore.
   const { data } = await supabase.auth.getSession();
   if (data && data.session && data.session.user) {
     cachedUserId = data.session.user.id;
@@ -36,7 +36,7 @@ async function currentUserId() {
 }
 
 // The signed-in user id when one is already resolved, with no round-trip. The
-// write-ahead cache in Ledger needs it to key its localStorage entry per account, and
+// write-ahead cache (useDurableBlob) needs it to key its localStorage entry per account, and
 // runs at moments — a day write, the page being hidden — with no time for an await.
 export const knownUserId = () => cachedUserId;
 
