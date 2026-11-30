@@ -543,10 +543,13 @@ async function run() {
   {
     const long = {};
     for (let i = 1; i <= 30; i++) long[daysAgo(i)] = { oneOff: [{ id: 'o' + i, name: 'Thing ' + i, goalId: GID }], completed: { ['o' + i]: true }, removedRecurring: [] };
-    // And a long list on today itself, so the day page has somewhere to scroll to.
+    // And a long list on today itself, so the day page has somewhere to scroll to. Done,
+    // so Progress lists them too: on a Monday this week is only today, and a report of
+    // one day with nothing finished in it is too short to scroll.
     long[todayStr()] = {
       oneOff: Array.from({ length: 14 }, (_, i) => ({ id: 'today' + i, name: 'Errand ' + i, goalId: GID })),
-      completed: {}, removedRecurring: [],
+      completed: Object.fromEntries(Array.from({ length: 14 }, (_, i) => ['today' + i, true])),
+      removedRecurring: [],
     };
     const crowd = {
       baseline: 0, spent: 0,

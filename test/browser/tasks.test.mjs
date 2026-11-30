@@ -43,11 +43,15 @@ const openSettings = async (page) => {
 };
 const closeSettings = (page) => page.locator('.dt-manage-panel').click({ position: { x: 5, y: 5 } });
 const goalRow = (page, name) => page.locator('.dt-manage-sheet .dt-goal-edit-row', { hasText: name });
-// The week strip shows one week; a day outside it is reached by the arrow first.
+// The week strip shows one week; a day outside it is reached by the arrow first — the
+// back arrow for a day before today, which on a Monday is last week.
 const pickDay = async (page, ds) => {
   const n = String(Number(ds.slice(8, 10)));
   const tab = () => page.locator('.dt-day-tab').filter({ has: page.locator('.num', { hasText: new RegExp(`^${n}$`) }) });
-  if (await tab().count() === 0) await page.locator('.dt-week-arrow').last().click();
+  if (await tab().count() === 0) {
+    const arrows = page.locator('.dt-week-arrow');
+    await (ds < TODAY ? arrows.first() : arrows.last()).click();
+  }
   await tab().first().click();
 };
 

@@ -1,11 +1,12 @@
-import { useCallback, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useLang } from './i18n/LanguageProvider';
 import { useStoredValue, useDurableValue } from './useStore';
 import { genId } from './ids';
 import { toDateStr, fromDateStr, addDays, formatShortDate } from './dates';
 import { computeStreak } from './streak';
-import { ALL_DAYS, defaultDay, sameTaskName, isMonthly, monthDaysOf, repeatsOn } from './schedule';
+import { ALL_DAYS, defaultDay, sameTaskName } from './schedule';
 import { totalCompleted } from './game';
+import { taskLog } from './tasks';
 
 // Tasks: the day log, the repeating tasks and the presets, what falls on a given date,
 // and everything you can do to a task.
@@ -40,83 +41,19 @@ export default function useTasks(store, { todayStr, goals, ask }) {
   const getDay = (dateStr) => days[dateStr] || defaultDay();
   const isDone = (dateStr, taskId) => !!getDay(dateStr).completed[taskId];
 
-  // Which day a task was ticked off on (if any). Used to give keep-until-complete tasks a
-  // single, stable home day.
-  const completedDayById = useMemo(() => {
-    const map = {};
-    Object.keys(days).sort().forEach((ds) => {
-      const c = days[ds].completed || {};
-      Object.keys(c).forEach((id) => {
-        if (c[id] && !map[id]) map[id] = ds;
-      });
-    });
-    return map;
-  }, [days]);
-
-  // A keep-until-complete task lives on exactly one day: the day it was completed, or — while
-  // it's still unfinished — the later of today and the day it was planned for. That's why it
-  // leaves the day it was carried from. Taking the later of the two is what lets you plan
-  // ahead: without it, a task you put on next Tuesday would be dragged onto today at once,
-  // since "carry forward" has nothing to carry until its day arrives.
-  const carryHomeDay = useCallback((taskId, plannedDateStr) => {
-    const doneOn = completedDayById[taskId];
-    if (doneOn) return doneOn;
-    return plannedDateStr && plannedDateStr > todayStr ? plannedDateStr : todayStr;
-  }, [completedDayById, todayStr]);
-
-  const getTasksForDate = useCallback((dateStr) => {
-    const day = days[dateStr] || defaultDay();
-    // Its own schedule says whether it falls on this date (see schedule.js, where that
-    // rule can be tested); whether it was skipped today is recorded on the day.
-    const recurringInstances = recurring
-      .filter((r) => !day.removedRecurring.includes(r.id) && repeatsOn(r, dateStr))
-      .map((r) => ({
-        id: r.id, name: r.name, time: r.time, goalId: r.goalId,
-        days: r.days || ALL_DAYS, freq: isMonthly(r) ? 'monthly' : 'weekly', monthDays: monthDaysOf(r),
-        createdDate: r.createdDate, endDate: r.endDate, isRecurring: true,
-      }));
-
-    // Stored tasks for this day, minus any keep-until-complete ones that have moved on.
-    const oneOff = day.oneOff
-      .filter((x) => !x.carryOver || carryHomeDay(x.id, dateStr) === dateStr)
-      .map((x) => ({ ...x, isRecurring: false }));
-
-    // Keep-until-complete tasks stored on other days whose home day is this one.
-    const carried = [];
-    Object.keys(days).forEach((ds) => {
-      if (ds === dateStr) return;
-      (days[ds].oneOff || []).forEach((x) => {
-        if (!x.carryOver) return;
-        if (carryHomeDay(x.id, ds) !== dateStr) return;
-        carried.push({ ...x, isRecurring: false, carriedFrom: ds });
-      });
-    });
-
-    return [...recurringInstances, ...oneOff, ...carried];
-  }, [days, recurring, carryHomeDay]);
+  // What the log says — what falls on a date, where a carried task lives, what is
+  // outstanding under a goal — is worked out in tasks.js, which is pure. Rebuilt only
+  // when the log, the repeats or the date changes, so getTasksForDate keeps its identity
+  // between those, as the report relies on.
+  const log = useMemo(() => taskLog({ days, recurring, todayStr }), [days, recurring, todayStr]);
+  const getTasksForDate = log.tasksOn;
+  const stepsComplete = log.stepsComplete;
 
   const streak = useMemo(() => computeStreak(days, todayStr), [days, todayStr]);
   // Stars are earned from the task log and never written back to it: the hatchery reads
   // this count, so the report and the streak cannot be moved by anything it does.
   const completedTotal = useMemo(() => totalCompleted(days), [days]);
 
-  // Nothing outstanding under this goal: no repeating task still running, and every
-  // one-off ticked. A goal with no tasks at all counts as complete — there is nothing
-  // left to do — which is what lets you record something you simply went and did
-  // without ever breaking it into steps.
-  const stepsComplete = useCallback((goalId) => {
-    const hasActiveRecurring = recurring.some((r) => r.goalId === goalId && (!r.endDate || r.endDate >= todayStr));
-    if (hasActiveRecurring) return false;
-    return !Object.entries(days).some(([ds, day]) => (
-      day.oneOff.some((task) => {
-        if (task.goalId !== goalId) return false;
-        // A keep-until-complete task is stored on the day it was created but is ticked
-        // off on its home day, so its own day's `completed` map never learns about it.
-        const homeDs = task.carryOver ? carryHomeDay(task.id) : ds;
-        return !(days[homeDs] || defaultDay()).completed[task.id];
-      })
-    ));
-  }, [days, recurring, todayStr, carryHomeDay]);
   // Only projects can be achieved, and only once nothing is outstanding.
   const canAchieve = (g) => goals.isProject(g) && !goals.isAchieved(g) && stepsComplete(g.id);
 
@@ -253,27 +190,10 @@ export default function useTasks(store, { todayStr, goals, ask }) {
     (task) => !task.isRecurring && sameTaskName(task.name, preset.name)
   );
 
-  // Every one-off task that `belongs`, wherever it is stored, newest first: a goal's
-  // history. A keep-until-complete task is stored on the day it was created but shown,
-  // and ticked off, on its home day, so the date and the tick are read from there —
-  // reading the storage day made a task you completed on the day page look untouched.
-  // `sourceDateStr` is where it is stored, which is what editing and deleting act on.
-  const historyOf = (belongs) => {
-    const rows = [];
-    Object.entries(days).forEach(([ds, day]) => {
-      day.oneOff.forEach((task) => {
-        if (!belongs(task)) return;
-        const homeDs = task.carryOver ? carryHomeDay(task.id) : ds;
-        rows.push({
-          ...task,
-          dateStr: homeDs,
-          sourceDateStr: ds,
-          completed: !!(days[homeDs] || defaultDay()).completed[task.id],
-        });
-      });
-    });
-    return rows.sort((a, b) => b.dateStr.localeCompare(a.dateStr));
-  };
+  // A goal's history, newest first. Read on a carried task's home day, where it was shown
+  // and ticked — reading the storage day made a task you completed on the day page look
+  // untouched. `sourceDateStr` is where it is stored, which editing and deleting act on.
+  const historyOf = log.history;
 
   return {
     todayStr,
