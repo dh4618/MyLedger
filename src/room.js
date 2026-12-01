@@ -2,9 +2,11 @@
 //
 // src/items.js is the catalogue — ids, prices, sizes, positions, depths — and holds
 // no art, so game.js and the node suite can read it. This file is the other half:
-// it imports the images and joins them to the catalogue by the `art` keys there,
-// then answers one question for the panel that draws the room. Adding furniture is
-// an entry in items.js, a file in assets/room, and one line in ART below.
+// it joins the pictures to the catalogue by the `art` names there, then answers one
+// question for the panel that draws the room. The pictures are drawn in the Hatchery-iOS
+// repository's art/room, and its scripts/make-sprites.py copies them into assets/art and
+// lists them in artPictures.js, so adding furniture is a picture there and an entry in
+// items.js — the name is the same in all three apps.
 //
 // These are images rather than <Pixel> sprites, which the rest of the app uses for
 // everything it draws. Three reasons: the wallpaper is a dotted-and-bricked texture
@@ -17,31 +19,20 @@
 import { ROOM, itemById, SLOTS } from './items';
 import { roomOf } from './game';
 
-import tileRosePineDawn from './assets/room/room-tile-rose-pine-dawn.png';
-import tileWaIro from './assets/room/room-tile-wa-iro.png';
-import tileDracula from './assets/room/room-tile-dracula.png';
-import tileSwiss from './assets/room/room-tile-swiss.png';
-import nestBack from './assets/room/nest-back.png';
-import nestFront from './assets/room/nest-front.png';
-import carpet from './assets/room/carpet.png';
-import shadow from './assets/room/shadow.png';
-import cushion from './assets/room/cushion.png';
+import { PICTURES } from './artPictures';
 
-// One tile per colour theme, for the wallpaper that follows the theme. A bought
-// wallpaper would bring a single image and sit in ART like everything else.
-export const ROOM_TILES = {
-  'rose-pine-dawn': tileRosePineDawn,
-  'wa-iro': tileWaIro,
-  dracula: tileDracula,
-  swiss: tileSwiss,
-};
+// One tile per colour theme, for the wallpaper that follows the theme, by theme id: the
+// picture is room_tile_<theme>, with the id's hyphens as underscores. A bought wallpaper
+// would bring a single picture and sit in ROOM_ART like everything else.
+const tileOf = (themeId) => PICTURES[`room_tile_${String(themeId).replace(/-/g, '_')}`];
+export const ROOM_TILES = Object.fromEntries(
+  ['rose-pine-dawn', 'wa-iro', 'dracula', 'swiss'].map((id) => [id, tileOf(id)]),
+);
 
-// Every picture, by the key items.js refers to it by. Furniture only: the heart that
-// rises when you pet a creature went with the creature, into Pet.jsx, because it
-// belongs to the pet and not to the room it happens to be standing in.
-export const ROOM_ART = { nestBack, nestFront, carpet, shadow, cushion };
+// Every picture, by the name items.js refers to it by.
+export const ROOM_ART = PICTURES;
 
-const FALLBACK_TILE = tileRosePineDawn;
+const FALLBACK_TILE = ROOM_TILES['rose-pine-dawn'];
 
 // Which picture papers the wall, by name. The name rides along with the picture
 // because the picture alone cannot say: in a build every one of these is inlined as an

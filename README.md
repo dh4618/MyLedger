@@ -411,7 +411,7 @@ repeats to cover the difference. At 480, the container's maximum, it is 160.
 the game — an id, a slot, a price, where it stands, what it is drawn from, and at what
 depth. `src/room.js` holds the pictures and turns a save into a scene. The panel maps over
 that scene. So a second nest, a bought wallpaper or a lamp in the corner is **an entry in
-`items.js`, a file in `assets/room`, and a name in `strings.js`** — no change to the React
+`items.js`, a picture in the shared art (below), and a name in `strings.js`** — no change to the React
 and none to the CSS. If a change to the room needs either of those, something that belongs
 in the catalogue has leaked out of it.
 
@@ -718,15 +718,24 @@ runs a month of game actions and asserts the `days` blob comes out byte-identica
 
 ### The art
 
-`src/pixels.js` holds all sixteen creature sprites — **three frames each** — as a palette
-plus one string per row. A few KB gzipped, no image requests, crisp at any size through `<Pixel>`,
-and a redraw replaces that one file. They keep their own palettes rather than being
-recoloured per theme: they are drawn artwork, and each carries its own outline, so they read
-on every palette. `alt` is the second frame against the same palette: eyes closed, or for an
-egg the whole shape nudged a pixel.
+**The drawings are kept once, for all three apps**, in the Hatchery-iOS repository's
+[`art/`](https://github.com/dh4618/Hatchery-iOS/tree/main/art): for each creature a folder
+per stage with a PNG per animation (`fox/adult/fox_adult_blink.png`), and the room's pictures
+and the heart. Its `scripts/make-sprites.py --web ../MyLedger` writes this app's copy, so
+these are generated, never edited by hand:
 
-It is generated from 32 transparent 24×24 PNGs, and **three properties of that source are
-load-bearing**. A redraw should keep all three:
+- `src/creatureArt.js` — the creatures as data: a palette plus one string per row, in named
+  animations (an egg's `idle` and `wobble`; everyone else's `idle`, `blink` and `pet`)
+- `src/artPictures.js` and `src/assets/art/` — the pictures, by the snake_case names the
+  catalogue uses (`nest_back`, `room_tile_wa_iro`)
+
+`src/pixels.js` builds the sixteen sprites the app draws from `creatureArt.js` — three frames
+each: `rows` (idle), `alt` (blink, or an egg's first wobble) and `happy` (pet, or the second
+wobble). A few KB gzipped, no image requests, crisp at any size through `<Pixel>`. They keep
+their own palettes rather than being recoloured per theme: they are drawn artwork, and each
+carries its own outline, so they read on every palette.
+
+**Three properties of the drawings are load-bearing**, and the script checks all three:
 
 - **One canvas size for everything.** A stage's three frames then stack exactly, which is
   what lets the blink be one drawing over another instead of a swap; and the stages sit at
