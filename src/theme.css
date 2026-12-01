@@ -1778,16 +1778,16 @@ div.dt-creature-card { cursor: default; }
 /* ---- The daily quest ----
    The ring round the counter's star: a segment per task up to the last milestone. */
 .dt-quest-ring { position: relative; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.dt-quest-ring svg { position: absolute; inset: 0; }
-.dt-quest-ring path { fill: none; stroke-width: 2.5; stroke-linecap: butt; }
-.dt-quest-ring path.on { stroke: var(--accent); }
-.dt-quest-ring path.off { stroke: currentColor; opacity: 0.22; }
+.dt-quest-ring > svg { position: absolute; inset: 0; }
+.dt-quest-ring > svg path { fill: none; stroke-width: 2; stroke-linecap: butt; }
+.dt-quest-ring > svg path.on { stroke: var(--accent); }
+.dt-quest-ring > svg path.off { stroke: currentColor; opacity: 0.22; }
 .dt-quest-ring-inner { position: relative; display: inline-flex; line-height: 0; }
-.dt-star-count:has(.dt-quest-ring) { padding: 2px 9px 2px 3px; }
+.dt-star-count:has(.dt-quest-ring) { padding: 1px 9px 1px 1px; }
 
 .dt-quest-summary { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
 .dt-quest-summary .dt-quest-ring { color: var(--muted); }
-.dt-quest-summary .dt-quest-ring path { stroke-width: 4; }
+.dt-quest-summary .dt-quest-ring > svg path { stroke-width: 4; }
 .dt-quest-count { font-family: var(--font-mono); font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1; }
 .dt-quest-ticked { font-size: 15px; font-weight: 600; color: var(--ink); }
 .dt-quest-collected { font-size: 12px; color: var(--muted); margin-top: 2px; }
@@ -1812,3 +1812,49 @@ div.dt-creature-card { cursor: default; }
 .dt-reward-stars { display: flex; gap: 8px; justify-content: center; color: var(--accent); }
 .dt-reward-amount { margin-top: 4px; font-family: var(--font-mono); font-size: 15px; font-weight: 600; color: var(--accent); }
 .dt-reward-collect { margin-top: 18px; min-width: 180px; flex: none; }
+
+/* ---- Language: a row in Settings, and a page of every language ---- */
+.dt-setting-row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 12px 14px; border: none; border-radius: var(--radius);
+  box-shadow: inset 0 0 0 1px var(--line); background: var(--surface);
+  font: inherit; color: var(--ink); text-align: left; cursor: pointer;
+}
+.dt-setting-row-name { flex: 1; font-size: 15px; font-weight: 600; }
+.dt-setting-row-value { font-size: 14px; color: var(--muted); }
+.dt-language-title { font-family: var(--font-display); letter-spacing: var(--display-tracking); font-weight: var(--display-weight); font-size: 17px; }
+.dt-language-list { display: flex; flex-direction: column; margin-top: 8px; }
+.dt-language-option {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  padding: 14px 4px; border: none; border-bottom: 1px solid var(--line); background: none;
+  font: inherit; font-size: 15px; color: var(--ink); text-align: left; cursor: pointer;
+}
+.dt-language-option.active { font-weight: 600; }
+
+/* ---- The all-done bonus chest, at the end of today's progress bar ---- */
+.dt-progress { display: flex; align-items: center; gap: 10px; }
+.dt-progress-main { flex: 1; min-width: 0; }
+.dt-bonus-chest {
+  position: relative; flex-shrink: 0; display: inline-flex; padding: 4px; border: none; background: none;
+  color: var(--muted); opacity: 0.55; cursor: pointer; line-height: 0;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.dt-bonus-chest.ready { color: var(--accent); opacity: 1; animation: dt-chest-shake 1.6s steps(1, end) infinite; }
+.dt-bonus-chest.claimed { color: var(--accent); opacity: 0.7; }
+/* A rattle, then a rest: held frames, like everything else made of pixels here. */
+@keyframes dt-chest-shake {
+  0%   { transform: rotate(0deg); }
+  6%   { transform: rotate(-8deg); }
+  12%  { transform: rotate(8deg); }
+  18%  { transform: rotate(-6deg); }
+  24%  { transform: rotate(6deg); }
+  30%  { transform: rotate(0deg); }
+  100% { transform: rotate(0deg); }
+}
+@media (prefers-reduced-motion: reduce) { .dt-bonus-chest.ready { animation: none; } }
+.dt-bonus-dot {
+  position: absolute; top: 1px; right: 0; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--danger); box-shadow: 0 0 0 2px var(--bg);
+}
+.dt-quest-chest { color: var(--accent); flex-shrink: 0; }
+.dt-quest-expires { color: var(--muted); font-family: var(--font-ui); }

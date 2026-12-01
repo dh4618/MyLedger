@@ -178,6 +178,34 @@ async function run() {
     await browser.close();
   }
 
+  // ---- language: a row in Settings, and a page listing every language ----
+  {
+    const { browser, page, kv, errors } = await launch({ seed: seed() });
+    await page.locator('.dt-settings-btn').first().click();
+    const row = page.locator('.dt-setting-row[data-setting="language"]');
+    await row.waitFor();
+    check('Settings has a language row', /Language/.test(await row.innerText()) && /English/.test(await row.innerText()), await row.innerText());
+    check('and no inline language buttons', await page.locator('.dt-manage-sheet .dt-segmented-btn[lang]').count() === 0);
+    await row.click();
+    const options = page.locator('.dt-language-option');
+    await options.first().waitFor();
+    check('it opens a page of languages', await page.locator('.dt-language-page').count() === 1);
+    check('listing each in its own name',
+      JSON.stringify(await options.evaluateAll((els) => els.map((e) => e.innerText.trim()))) === JSON.stringify(['English', '简体中文']));
+    check('the current one is ticked', await page.locator('.dt-language-option[aria-checked="true"]').getAttribute('data-lang') === 'en');
+    await page.locator('.dt-language-option[data-lang="zh-CN"]').click();
+    await page.waitForTimeout(300);
+    check('choosing one goes back to Settings', await page.locator('.dt-language-page').count() === 0 && await row.count() === 1);
+    check('already in the new language', /语言/.test(await row.innerText()) && /简体中文/.test(await row.innerText()), await row.innerText());
+    await page.waitForTimeout(600);
+    check('and remembers it', kv.lang === 'zh-CN', String(kv.lang));
+    await row.click();
+    await page.locator('.dt-goal-detail-head .dt-icon-btn').click();
+    check('the back button returns without changing it', await row.count() === 1 && /简体中文/.test(await row.innerText()));
+    check('no errors', errors.length === 0, errors.join(' | '));
+    await browser.close();
+  }
+
   await report();
 }
 run().catch(abort);

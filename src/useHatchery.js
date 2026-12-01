@@ -5,6 +5,7 @@ import { spriteFor, MYSTERY_EGG } from './pixels';
 import {
   emptyGame, normalizeGame, stars, buyEgg, buyItem, openEgg, selectPet, feed, migrate, iconFor, pinIcon, clearIcon,
   totalCompleted, countedTicks, settleDebt, startQuest, questDay, pendingRewards, claimReward,
+  bonusState, claimBonus,
 } from './game';
 
 // The picture you pinned, mirrored to this device.
@@ -32,7 +33,8 @@ const readBootIcon = () => {
 // comes in from useTasks rather than living here: the daily quest reads the day's ticks,
 // `total` is what ticks from before the quest earned (countedTicks), and `completed`, every
 // tick there is, is only for bringing a save from before feeding up to date.
-export default function useHatchery(store, { days, todayStr }) {
+// `allDone` is whether today has tasks and every one is ticked, for the all-done bonus.
+export default function useHatchery(store, { days, todayStr, allDone }) {
   const stored = useDurableValue(store, {
     key: 'game', backup: 'game', label: 'error.label.game', empty: emptyGame, read: normalizeGame,
     accepts: (v) => !!v && typeof v === 'object' && !Array.isArray(v),
@@ -104,6 +106,9 @@ export default function useHatchery(store, { days, todayStr }) {
     quest,
     pending,
     collect: (date, at) => apply(claimReward(game, days, todayStr, date, at)),
+    // Today's all-done bonus: 'locked', 'ready' or 'claimed'.
+    bonus: bonusState(game, todayStr, allDone),
+    collectBonus: () => apply(claimBonus(game, todayStr, allDone)),
     faceSprite: face ? spriteFor(face.species, face.stage) : MYSTERY_EGG,
     bootSprite: bootIcon ? spriteFor(bootIcon.species, bootIcon.stage) : MYSTERY_EGG,
 

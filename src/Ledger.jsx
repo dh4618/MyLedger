@@ -22,6 +22,7 @@ import { toDateStr } from './dates';
 import { dayView } from './dayView';
 import { NO_GOAL_COLOR } from './goals';
 import { PIXEL_STAR_SMALL } from './pixels';
+import { BONUS_STARS } from './game';
 
 // The app once you are signed in: the header, the tab bar, and whichever page and sheets
 // are open.
@@ -57,7 +58,10 @@ export default function Ledger() {
     onRemove: (id) => setGoalFilter((f) => (f === id ? null : f)),
   });
   const tasks = useTasks(store, { todayStr, goals, ask });
-  const hatchery = useHatchery(store, { days: tasks.days, todayStr });
+  // Every task on today's page ticked — the whole day, not the goal filter's view of it.
+  const todaysTasks = tasks.getTasksForDate(todayStr);
+  const allDone = todaysTasks.length > 0 && todaysTasks.every((task) => tasks.isDone(todayStr, task.id));
+  const hatchery = useHatchery(store, { days: tasks.days, todayStr, allDone });
   // Every key on the server, in the order they are read and written to a backup.
   const stored = [...goals.stored, ...tasks.stored, ...hatchery.stored];
   useLoad(store, stored);
@@ -76,6 +80,10 @@ export default function Ledger() {
   const collect = (date, at, n, fromRect) => {
     for (let i = 0; i < n; i += 1) stars.launch(fromRect, i * 140);
     hatchery.collect(date, at);
+  };
+  const collectBonus = (fromRect) => {
+    for (let i = 0; i < BONUS_STARS; i += 1) stars.launch(fromRect, i * 140);
+    hatchery.collectBonus();
   };
   // The oldest reward waiting, if any. It covers everything until it is collected.
   const reward = hatchery.pending[0] || null;
@@ -182,6 +190,9 @@ export default function Ledger() {
             goals={goals}
             faceSprite={hatchery.faceSprite}
             onTick={tickFromDay}
+            bonus={hatchery.bonus}
+            onCollectBonus={collectBonus}
+            onOpenQuest={() => setShowQuest(true)}
             onAddTask={openAddTask}
             onEditTask={openEditTask}
           />
@@ -226,7 +237,13 @@ export default function Ledger() {
         )}
 
         {showQuest && (
-          <QuestSheet quest={hatchery.quest} onClose={() => setShowQuest(false)} onCollect={collect} />
+          <QuestSheet
+            quest={hatchery.quest}
+            bonus={hatchery.bonus}
+            onClose={() => setShowQuest(false)}
+            onCollect={collect}
+            onCollectBonus={collectBonus}
+          />
         )}
         {reward && <RewardPopup reward={reward} today={todayStr} onCollect={collect} />}
 

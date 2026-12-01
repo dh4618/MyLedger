@@ -6,7 +6,7 @@ import { useTheme } from './ThemeProvider';
 import { useLang } from './i18n/LanguageProvider';
 import GoalDetail from './GoalDetail';
 import PasswordSetting from './PasswordSetting';
-import LanguagePicker from './LanguagePicker';
+import LanguagePage, { LanguageRow } from './LanguagePicker';
 import { GOAL_ICONS, GoalIcon } from './goalIcons';
 import { fromDateStr, formatShortDate } from './dates';
 import { NO_GOAL_ID, NO_GOAL_COLOR } from './goals';
@@ -21,6 +21,7 @@ export default function SettingsSheet({ goals, tasks, onClose, onAddTask, onEdit
   const { themeId, setThemeId, themes } = useTheme();
   const { t, locale } = useLang();
   const [openGoalId, setOpenGoalId] = useState(null);
+  const [showLanguages, setShowLanguages] = useState(false);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
   const [newKind, setNewKind] = useState('ongoing');
@@ -47,7 +48,9 @@ export default function SettingsSheet({ goals, tasks, onClose, onAddTask, onEdit
           <button className="dt-icon-btn" onClick={onClose}><X size={20} /></button>
         </div>
 
-        {openGoalId ? (
+        {showLanguages ? (
+          <LanguagePage onBack={() => setShowLanguages(false)} />
+        ) : openGoalId ? (
           <GoalDetail
             /* Keyed by goal so the expanded-history state starts fresh when you switch
                goals, instead of carrying one goal's open rows into another. */
@@ -182,8 +185,7 @@ export default function SettingsSheet({ goals, tasks, onClose, onAddTask, onEdit
             )}
 
             <div className="dt-manage-section">
-              <div className="dt-field-label" style={{ marginBottom: 10 }}>{t('manage.language')}</div>
-              <LanguagePicker />
+              <LanguageRow onOpen={() => setShowLanguages(true)} />
             </div>
 
             <div className="dt-manage-section">

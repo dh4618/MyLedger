@@ -3,6 +3,7 @@ import { Plus, ChevronLeft, ChevronRight, CalendarDays, Flame } from 'lucide-rea
 import { useLang } from './i18n/LanguageProvider';
 import Pixel from './Pixel';
 import ProgressBar from './ProgressBar';
+import { BonusChest } from './Quest';
 import TaskRow from './TaskRow';
 import { GoalIcon, hasGoalIcon } from './goalIcons';
 import { toDateStr, fromDateStr, addDays, startOfWeek, formatHeadline } from './dates';
@@ -16,7 +17,7 @@ import { NO_GOAL_ID, NO_GOAL_COLOR } from './goals';
 // dayView() for that day and filter, which Ledger works out anyway for the header's
 // mascot. `tasks` and `goals` are the hooks.
 export default function DayPage({
-  view, dateStr, onPickDate, filter, onFilter, onOpenCalendar, tasks, goals, faceSprite, onTick, onAddTask,
+  view, dateStr, onPickDate, filter, onFilter, onOpenCalendar, tasks, goals, faceSprite, onTick, onAddTask, bonus, onCollectBonus, onOpenQuest,
   onEditTask,
 }) {
   const { t, locale, weekdayLetters } = useLang();
@@ -118,7 +119,15 @@ export default function DayPage({
         </div>
       </div>
 
-      <ProgressBar done={view.done} total={view.tasks.length} scopeLabel={filterName} />
+      {/* The chest is today's only: the bonus is for finishing today, and gone at midnight. */}
+      <ProgressBar
+        done={view.done}
+        total={view.tasks.length}
+        scopeLabel={filterName}
+        aside={dateStr === todayStr && bonus
+          ? <BonusChest state={bonus} onCollect={onCollectBonus} onOpenQuest={onOpenQuest} />
+          : null}
+      />
 
       {/* Only on today. The streak is about today whichever day you're looking at, so
           showing it while you browse last Tuesday would read as a fact about that day. */}

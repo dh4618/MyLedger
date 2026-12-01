@@ -135,6 +135,11 @@ export function normalizeGame(raw) {
     }
     if (Object.keys(claims).length) g.claims = claims; else delete g.claims;
   }
+  // The days whose all-done bonus was collected, in order.
+  if (g.bonus !== undefined) {
+    const bonus = Array.isArray(g.bonus) ? [...new Set(g.bonus.filter((d) => typeof d === 'string' && DATE_KEY.test(d)))].sort() : [];
+    if (bonus.length) g.bonus = bonus; else delete g.bonus;
+  }
   // `activeFrom` is deliberately not defaulted here. Growth used to accrue from the
   // task count while something sat in the slot, and that field was where the count
   // stood when it entered. Feeding replaced it, and its absence from emptyGame is what
@@ -271,10 +276,31 @@ export function claimReward(game, days, today, date, at) {
   return { ...g, claims: sorted };
 }
 
-// Every star the quest has paid.
+// The all-done bonus: finish every task on today's page and a chest pays BONUS_STARS more.
+// `allDone` is the caller's — whether today has tasks and every one is ticked — since which
+// tasks a day has is the schedule's business, not the game's. It is today's or nothing: a
+// bonus not collected by midnight is gone. Like the quest's rewards, once collected it stays.
+export const BONUS_STARS = 1;
+
+// 'locked' until every task today is done, then 'ready', then 'claimed'.
+export function bonusState(game, today, allDone) {
+  const g = normalizeGame(game);
+  if ((g.bonus || []).includes(today)) return 'claimed';
+  return allDone && g.questFrom ? 'ready' : 'locked';
+}
+
+export function claimBonus(game, today, allDone) {
+  const g = normalizeGame(game);
+  if (bonusState(g, today, allDone) !== 'ready') return null;
+  return { ...g, bonus: [...(g.bonus || []), today].sort() };
+}
+
+// Every star the quest has paid: its milestones, and the bonuses.
 export function questStars(game) {
-  const claims = normalizeGame(game).claims || {};
-  return Object.keys(claims).reduce((n, d) => n + QUEST.filter((m) => claims[d].includes(m.at)).reduce((a, m) => a + m.stars, 0), 0);
+  const g = normalizeGame(game);
+  const claims = g.claims || {};
+  const milestones = Object.keys(claims).reduce((n, d) => n + QUEST.filter((m) => claims[d].includes(m.at)).reduce((a, m) => a + m.stars, 0), 0);
+  return milestones + (g.bonus || []).length * BONUS_STARS;
 }
 
 // Derived, never banked: anything recomputable from `days` is not state. `total` is what

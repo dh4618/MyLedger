@@ -2,8 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { useLang } from './i18n/LanguageProvider';
 import Pixel from './Pixel';
-import { PIXEL_STAR, PIXEL_STAR_SMALL } from './pixels';
-import { QUEST } from './game';
+import { PIXEL_STAR, PIXEL_STAR_SMALL, PIXEL_CHEST, PIXEL_CHEST_OPEN } from './pixels';
+import { QUEST, BONUS_STARS } from './game';
 
 // The daily quest: tick tasks, reach a milestone, collect its stars. Three pieces:
 //
@@ -19,7 +19,7 @@ const GOAL = QUEST[QUEST.length - 1].at;
 // One segment per task up to the last milestone, with a gap where each milestone falls, so
 // "3 of 5" reads as two milestones passed rather than as a fraction. Filled segments are
 // tasks ticked today; the rest are faint. Drawn as arcs of one circle, from the top.
-export function QuestRing({ quest, size = 24, children }) {
+export function QuestRing({ quest, size = 28, children }) {
   const r = size / 2 - 1.5;
   const c = size / 2;
   const ticked = Math.min(quest ? quest.ticked : 0, GOAL);
@@ -45,7 +45,7 @@ export function QuestRing({ quest, size = 24, children }) {
 
 // The quest, opened from the header's counter: today's tasks against each milestone, which
 // are collected, and how far the next one is.
-export function QuestSheet({ quest, onClose, onCollect }) {
+export function QuestSheet({ quest, bonus, onClose, onCollect, onCollectBonus }) {
   const { t } = useLang();
   return (
     <div className="dt-modal-overlay" onClick={onClose}>
@@ -88,6 +88,22 @@ export function QuestSheet({ quest, onClose, onCollect }) {
             );
           })}
         </div>
+        {/* The all-done bonus, beside the milestones: the same chest as on the Day page. */}
+        <div className={`dt-quest-row ${bonus === 'claimed' ? 'claimed' : bonus}`} data-milestone="all" data-state={bonus}>
+          <Pixel sprite={bonus === 'claimed' ? PIXEL_CHEST_OPEN : PIXEL_CHEST} size={24} className="dt-quest-chest" />
+          <div className="dt-quest-row-body">
+            <div className="dt-quest-row-name">{t('quest.bonus')}</div>
+            <div className="dt-quest-row-reward">
+              <Pixel sprite={PIXEL_STAR_SMALL} size={14} /><span>+{BONUS_STARS}</span>
+              <span className="dt-quest-expires">· {t('quest.bonusExpires')}</span>
+            </div>
+          </div>
+          {bonus === 'claimed' ? (
+            <div className="dt-quest-row-status">{t('quest.done')}</div>
+          ) : bonus === 'ready' ? (
+            <button className="dt-buy-btn" onClick={(e) => onCollectBonus(e.currentTarget.getBoundingClientRect())}>{t('quest.collect')}</button>
+          ) : null}
+        </div>
         <div className="dt-hint" style={{ marginTop: 14, marginBottom: 0 }}>{t('quest.hint')}</div>
       </div>
     </div>
@@ -120,7 +136,7 @@ export function RewardPopup({ reward, today, onCollect }) {
         </div>
         <div className="dt-tada-word">{t('quest.complete')}</div>
         <div className="dt-tada-name">{when}</div>
-        <div className="dt-reward-amount">{t('quest.reward', { n: reward.stars })}</div>
+        <div className="dt-reward-amount">{t(reward.stars === 1 ? 'quest.rewardOne' : 'quest.reward', { n: reward.stars })}</div>
         <button
           ref={button}
           className="dt-btn-primary dt-reward-collect"
@@ -130,5 +146,25 @@ export function RewardPopup({ reward, today, onCollect }) {
         </button>
       </div>
     </div>
+  );
+}
+
+// The all-done bonus, beside today's progress bar. Shut and quiet until every task today
+// is ticked; then it shakes, with a dot on it, until you tap it for the star; then open.
+// Tapping it any other time opens the quest, which says what it is for.
+export function BonusChest({ state, onCollect, onOpenQuest }) {
+  const { t } = useLang();
+  const ready = state === 'ready';
+  return (
+    <button
+      className={`dt-bonus-chest ${state}`}
+      data-state={state}
+      title={t(ready ? 'quest.bonusReady' : state === 'claimed' ? 'quest.bonusClaimed' : 'quest.bonus')}
+      aria-label={t(ready ? 'quest.bonusReady' : state === 'claimed' ? 'quest.bonusClaimed' : 'quest.bonus')}
+      onClick={(e) => (ready ? onCollect(e.currentTarget.getBoundingClientRect()) : onOpenQuest())}
+    >
+      <Pixel sprite={state === 'claimed' ? PIXEL_CHEST_OPEN : PIXEL_CHEST} size={24} />
+      {ready && <span className="dt-bonus-dot" aria-hidden="true" />}
+    </button>
   );
 }

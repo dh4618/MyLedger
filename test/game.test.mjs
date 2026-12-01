@@ -6,6 +6,7 @@ import {
   MAX_EGGS, eggsLeft, isOwned, roomOf, buyItem, equip,
   DAILY_STARS, tickCounts, takenBack, dailyLimit, countedTicks, settleDebt,
   QUEST, QUEST_MAX, questDay, pendingRewards, claimReward, questStars, startQuest,
+  BONUS_STARS, bonusState, claimBonus,
   TIERS, TIER_WEIGHT, TIER_STEPS, RARE_AFTER_ADULTS, tierOf, unlocks, eggPool, eggsWaiting, eggBlock,
 } from '../src/game.js';
 import { withTick, withoutTask } from '../src/tasks.js';
@@ -893,6 +894,22 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
     c = claimReward(c, days, T, T, 3);
     check('so nothing is lost', stars(c, total(days, c)).balance === 6);
     check('and nothing before the quest is a reward', pendingRewards(days, started, T).every((r) => r.date >= T));
+  }
+
+  // The all-done bonus: today's, once, and only when every task is ticked.
+  {
+    const g1 = startQuest(emptyGame(), {}, T);
+    check('a bonus is one star', BONUS_STARS === 1);
+    check('locked until every task is done', bonusState(g1, T, false) === 'locked' && claimBonus(g1, T, false) === null);
+    check('then ready', bonusState(g1, T, true) === 'ready');
+    const got = claimBonus(g1, T, true);
+    check('collecting pays a star', stars(got, 0).balance === 1 && JSON.stringify(got.bonus) === `["${T}"]`);
+    check('once', bonusState(got, T, true) === 'claimed' && claimBonus(got, T, true) === null);
+    check('and it stays when a task is unticked', bonusState(got, T, false) === 'claimed' && stars(got, 0).balance === 1);
+    check('tomorrow is a new chest', bonusState(got, '2026-12-02', true) === 'ready');
+    check('none before the quest has begun', bonusState({ ...emptyGame(), baseline: 0 }, T, true) === 'locked');
+    const odd = normalizeGame({ bonus: [T, T, 'x', 3, '2026-11-30'] });
+    check('bonus days are read forgivingly', JSON.stringify(odd.bonus) === `["2026-11-30","${T}"]`);
   }
 
   // Reading a save.
