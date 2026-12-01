@@ -70,6 +70,23 @@ export function normalizeGame(raw) {
   // roomOf() below is where an unknown id stops mattering.
   g.owned = (Array.isArray(g.owned) ? g.owned : []).filter((id) => typeof id === 'string');
   g.room = g.room && typeof g.room === 'object' && !Array.isArray(g.room) ? g.room : {};
+  // The daily limit's ledger, kept only once there is something in it, so a save that has
+  // never owed a star reads and writes exactly as before. `debts` is { date: stars owed
+  // from that day on }; `forgiven` is how many stars those debts stood in for.
+  if (g.debts !== undefined) {
+    const debts = {};
+    if (g.debts && typeof g.debts === 'object' && !Array.isArray(g.debts)) {
+      Object.keys(g.debts).forEach((d) => {
+        const n = g.debts[d];
+        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isInteger(n) && n > 0) debts[d] = n;
+      });
+    }
+    if (Object.keys(debts).length) g.debts = debts; else delete g.debts;
+  }
+  if (g.forgiven !== undefined) {
+    if (Number.isInteger(g.forgiven) && g.forgiven > 0) g.forgiven = Math.floor(g.forgiven);
+    else delete g.forgiven;
+  }
   // `activeFrom` is deliberately not defaulted here. Growth used to accrue from the
   // task count while something sat in the slot, and that field was where the count
   // stood when it entered. Feeding replaced it, and its absence from emptyGame is what
@@ -88,12 +105,119 @@ export function totalCompleted(days) {
   return n;
 }
 
-// Derived, never banked: anything recomputable from `days` is not state.
+// ---- the daily limit ----
+//
+// A day can earn at most DAILY_STARS. A tick earns its star on the day it was ticked —
+// not the day its task is on — so catching up on last week, or ticking tomorrow's tasks
+// today, still earns no more than DAILY_STARS today. `days[date].tickedOn[taskId]` says
+// which day that was. A tick saved before that was recorded has no day, and counts as it
+// always did, with no limit: nobody's stars drop because the limit arrived.
+//
+// Unticking takes the star back. When there is no star to take — they have been spent —
+// the debt comes off a coming day's limit instead (settleDebt, below), so a tick, a spend
+// and an untick can't make a star out of nothing, and the balance never goes below zero.
+export const DAILY_STARS = 5;
+
+// How many completed ticks were ticked on each day, and how many have no day.
+export function tickCounts(days) {
+  const byDay = {};
+  let untimed = 0;
+  Object.keys(days || {}).forEach((ds) => {
+    const day = days[ds] || {};
+    const c = day.completed || {};
+    const on = day.tickedOn && typeof day.tickedOn === 'object' ? day.tickedOn : {};
+    Object.keys(c).forEach((id) => {
+      if (!c[id]) return;
+      const d = typeof on[id] === 'string' && on[id] ? on[id] : null;
+      if (d) byDay[d] = (byDay[d] || 0) + 1;
+      else untimed += 1;
+    });
+  });
+  return { untimed, byDay };
+}
+
+const daysBetween = (from, to) => Math.round(
+  (Date.UTC(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8, 10))
+    - Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10))) / 86400000,
+);
+
+const nextDay = (ds) => {
+  const t = new Date(Date.UTC(+ds.slice(0, 4), +ds.slice(5, 7) - 1, +ds.slice(8, 10) + 1));
+  return t.toISOString().slice(0, 10);
+};
+
+// How many of `date`'s stars are taken back to pay a debt. A debt is dated the day it
+// starts being paid; whatever one day can't take — more than DAILY_STARS owed — carries
+// on to the days after, one limit at a time.
+export function takenBack(game, date) {
+  const debts = normalizeGame(game).debts || {};
+  let pending = 0;
+  let at = null;
+  Object.keys(debts).sort().forEach((d) => {
+    if (d > date) return;
+    if (at) pending = Math.max(0, pending - DAILY_STARS * daysBetween(at, d));
+    pending += debts[d];
+    at = d;
+  });
+  if (at === null) return 0;
+  pending = Math.max(0, pending - DAILY_STARS * daysBetween(at, date));
+  return Math.min(DAILY_STARS, pending);
+}
+
+export const dailyLimit = (game, date) => DAILY_STARS - takenBack(game, date);
+
+// What the ticks have earned before the baseline: the ticks with no day, all of them, and
+// each day's up to its limit. A day still to come earns nothing yet — a clock that is
+// ahead on another device can't spend tomorrow's stars today.
+export function countedTicks(days, game, today) {
+  const { untimed, byDay } = tickCounts(days);
+  let n = untimed;
+  Object.keys(byDay).forEach((d) => {
+    if (d <= today) n += Math.min(byDay[d], dailyLimit(game, d));
+  });
+  return n;
+}
+
+// Where today stands: stars earned against today's limit, how many were ticked (more than
+// the limit earns nothing more), and what is taken back today and tomorrow.
+export function starsToday(days, game, today) {
+  const ticked = tickCounts(days).byDay[today] || 0;
+  const limit = dailyLimit(game, today);
+  const tomorrow = nextDay(today);
+  return {
+    earned: Math.min(ticked, limit),
+    ticked,
+    limit,
+    max: DAILY_STARS,
+    takenBack: takenBack(game, today),
+    tomorrowLimit: dailyLimit(game, tomorrow),
+  };
+}
+
+// Derived, never banked: anything recomputable from `days` is not state. `total` is what
+// the ticks have earned (countedTicks). `forgiven` is what was let off when an untick had
+// no star to take back — and is paid for by the limit on a coming day (settleDebt).
 export function stars(game, total) {
   const g = normalizeGame(game);
   const baseline = Number.isFinite(g.baseline) ? g.baseline : total;
   const earned = Math.max(0, total - baseline);
-  return { earned, spent: g.spent, balance: Math.max(0, earned - g.spent) };
+  const forgiven = g.forgiven || 0;
+  return { earned, spent: g.spent, balance: Math.max(0, earned - g.spent + forgiven) };
+}
+
+// When the ticks have earned less than was spent — a task unticked after its star was
+// spent — the balance stays at zero and the shortfall comes off tomorrow's limit instead,
+// carrying on past tomorrow if it is more than a day's worth. Null when nothing is owed,
+// and before the hatchery has started.
+export function settleDebt(game, total, today) {
+  const g = normalizeGame(game);
+  if (!Number.isFinite(g.baseline)) return null;
+  const owed = g.spent - (g.forgiven || 0) - Math.max(0, total - g.baseline);
+  if (owed <= 0) return null;
+  const tomorrow = nextDay(today);
+  const debts = { ...(g.debts || {}) };
+  debts[tomorrow] = (debts[tomorrow] || 0) + owed;
+  return { ...g, forgiven: (g.forgiven || 0) + owed, debts };
 }
 
 export const stageOf = (progress) => {

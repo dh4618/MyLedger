@@ -682,11 +682,33 @@ over a row would eat the tap, and ticking three things quickly would miss.
 something to celebrate. And under `prefers-reduced-motion` no star is launched at all — the
 count still updates, it just arrives without the journey.
 
-**Stars are derived, never banked.** `balance = (tasks completed ever) − baseline − spent`,
-where the baseline is the completed-task count captured once, the first time the hatchery
-runs, and `spent` is eggs bought plus meals fed. That is how stars start at zero without a
-migration, and it means unticking a task takes its star back — the balance is a view of the
-log less what you have bought with it, not a parallel ledger that can disagree with it.
+**Stars are derived, never banked.** `balance = earned − baseline − spent + forgiven`,
+where `earned` is what the ticks have earned (below), the baseline is that count captured
+once, the first time the hatchery runs, and `spent` is eggs bought plus meals fed. That is
+how stars start at zero without a migration, and it means unticking a task takes its star
+back — the balance is a view of the log less what you have bought with it, not a parallel
+ledger that can disagree with it.
+
+**A day earns at most five** (`DAILY_STARS` in `game.js`). A star counts toward the day the
+task was **ticked**, not the day it is on: every tick saves today's key beside it, in
+`days[date].tickedOn[taskId]`, so catching up on last week, or ticking tomorrow's tasks
+today, still earns no more than five today. A sixth tick still ticks — the task is done,
+and the streak and the report say so — but no star flies. A tick saved before the limit
+has no day and counts as it always did, with no limit, so nobody's stars dropped when it
+arrived. A day still to come earns nothing yet.
+
+**Unticking with nothing to take back costs tomorrow.** When a task is unticked after its
+star was spent, the balance would go below zero. Instead it stays at zero and the star
+comes off **tomorrow's limit**: `settleDebt` records `debts[tomorrow] += 1`, and `forgiven`
+counts the stars those debts stood in for. More than five owed carries on to the days
+after, five a day. It watches the numbers rather than the untick, so it catches a debt
+however it came about — a goal's page, a restored backup. A tick, a spend and an untick
+can't make a star out of nothing, and the next star you earn shows as one.
+
+**The Day page says where today stands**: a slot for each of today's five stars, filled as
+they are earned, struck through when one is taken back, with a word when the day is full or
+tomorrow will be short. It is on every day's page, not only today's, because ticking last
+week's tasks earns today's stars.
 
 Growth, by contrast, **is** banked, and deliberately so. Untick a task after feeding and you
 go a star down; the meal is not regurgitated. Growth is what you bought with the star, and

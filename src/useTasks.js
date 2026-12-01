@@ -5,8 +5,7 @@ import { genId } from './ids';
 import { toDateStr, fromDateStr, addDays, formatShortDate } from './dates';
 import { computeStreak } from './streak';
 import { ALL_DAYS, defaultDay, sameTaskName } from './schedule';
-import { totalCompleted } from './game';
-import { taskLog } from './tasks';
+import { taskLog, withTick, withoutTask } from './tasks';
 
 // Tasks: the day log, the repeating tasks and the presets, what falls on a given date,
 // and everything you can do to a task.
@@ -50,9 +49,6 @@ export default function useTasks(store, { todayStr, goals, ask }) {
   const stepsComplete = log.stepsComplete;
 
   const streak = useMemo(() => computeStreak(days, todayStr), [days, todayStr]);
-  // Stars are earned from the task log and never written back to it: the hatchery reads
-  // this count, so the report and the streak cannot be moved by anything it does.
-  const completedTotal = useMemo(() => totalCompleted(days), [days]);
 
   // Only projects can be achieved, and only once nothing is outstanding.
   const canAchieve = (g) => goals.isProject(g) && !goals.isAchieved(g) && stepsComplete(g.id);
@@ -60,10 +56,8 @@ export default function useTasks(store, { todayStr, goals, ask }) {
   const toggleComplete = (dateStr, taskId) => {
     const day = getDay(dateStr);
     const wasComplete = !!day.completed[taskId];
-    const apply = () => {
-      const completed = { ...day.completed, [taskId]: !wasComplete };
-      saveDay(dateStr, { ...day, completed });
-    };
+    // The tick remembers today, the day its star counts toward under the daily limit.
+    const apply = () => saveDay(dateStr, withTick(day, taskId, !wasComplete, todayStr));
 
     // Unticking under an achieved goal means "actually I didn't do that step", so the
     // goal can't still be achieved. Confirm first — the achieved date is a record, and
@@ -111,9 +105,7 @@ export default function useTasks(store, { todayStr, goals, ask }) {
     if (!sourceDate) return;
     const day = getDay(sourceDate);
     const oneOff = day.oneOff.filter((x) => x.id !== taskId);
-    const completed = { ...day.completed };
-    delete completed[taskId];
-    saveDay(sourceDate, { ...day, oneOff, completed });
+    saveDay(sourceDate, { ...withoutTask(day, taskId), oneOff });
   };
 
   // What the task form saves: a repeat, a preset, or a task on `dateStr` (with a preset
@@ -199,11 +191,11 @@ export default function useTasks(store, { todayStr, goals, ask }) {
     todayStr,
     recurring,
     presets,
+    days,
     getDay,
     isDone,
     getTasksForDate,
     streak,
-    completedTotal,
     stepsComplete,
     canAchieve,
     historyOf,

@@ -1451,6 +1451,8 @@ div.dt-creature-card { cursor: default; }
   gap: 6px;
   flex-wrap: wrap;
   margin: 0 0 10px;
+  /* The progress bar's gutters, so the lines under it line up with it. */
+  padding: 0 calc(20px + env(safe-area-inset-right)) 0 calc(20px + env(safe-area-inset-left));
   font-size: 12px;
   font-weight: 500;
   color: var(--accent);
@@ -1459,6 +1461,38 @@ div.dt-creature-card { cursor: default; }
 .dt-streak-line .hint { color: var(--muted); font-weight: 400; }
 /* Today still open: the flame dims a little, the number does not. */
 .dt-streak-line.open svg { opacity: 0.6; }
+
+/* Today's stars against the daily limit. Earned slots in the accent, open ones as an
+   outline of themselves, and a slot taken back for an untick struck through. */
+.dt-stars-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+  padding: 0 calc(20px + env(safe-area-inset-right)) 0 calc(20px + env(safe-area-inset-left));
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.dt-stars-line .slots { display: inline-flex; gap: 3px; align-items: center; }
+.dt-stars-line .slot { position: relative; display: inline-flex; line-height: 0; }
+.dt-stars-line .slot.earned { color: var(--accent); }
+.dt-stars-line .slot.open { color: color-mix(in srgb, var(--muted) 45%, transparent); }
+.dt-stars-line .slot.taken { color: color-mix(in srgb, var(--muted) 25%, transparent); }
+.dt-stars-line .slot.taken::after {
+  content: '';
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--muted);
+  transform: rotate(-35deg);
+}
+.dt-stars-line .hint { color: var(--muted); font-weight: 400; }
+.dt-stars-line.full .count { color: var(--accent); }
 
 .dt-streak-card {
   display: flex;

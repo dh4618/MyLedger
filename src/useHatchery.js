@@ -4,6 +4,7 @@ import { genId } from './ids';
 import { spriteFor, MYSTERY_EGG } from './pixels';
 import {
   emptyGame, normalizeGame, stars, buyEgg, buyItem, openEgg, selectPet, feed, migrate, iconFor, pinIcon, clearIcon,
+  totalCompleted, countedTicks, starsToday, settleDebt,
 } from './game';
 
 // The picture you pinned, mirrored to this device.
@@ -27,9 +28,11 @@ const readBootIcon = () => {
 
 // The hatchery: the game blob, the rules in game.js applied to it, and the app's face.
 //
-// `total` is the count of completed tasks. Stars are earned from it and never written
-// back to it, which is why it comes in from useTasks rather than living here.
-export default function useHatchery(store, { total }) {
+// Stars are earned from the day log and never written back to it, which is why `days`
+// comes in from useTasks rather than living here: `total` is what the ticks have earned
+// under the daily limit (countedTicks), and `completed`, every tick there is, is only for
+// bringing a save from before feeding up to date.
+export default function useHatchery(store, { days, todayStr }) {
   const stored = useDurableValue(store, {
     key: 'game', backup: 'game', label: 'error.label.game', empty: emptyGame, read: normalizeGame,
     accepts: (v) => !!v && typeof v === 'object' && !Array.isArray(v),
@@ -40,7 +43,10 @@ export default function useHatchery(store, { total }) {
   // consequences on the spot — so nothing here watches the task count except this one
   // fold, which brings a save written under the old auto-growth rules up to date.
   const gameNorm = useMemo(() => normalizeGame(stored.value), [stored.value]);
-  const game = useMemo(() => migrate(gameNorm, total), [gameNorm, total]);
+  const completed = useMemo(() => totalCompleted(days), [days]);
+  const game = useMemo(() => migrate(gameNorm, completed), [gameNorm, completed]);
+  const total = useMemo(() => countedTicks(days, game, todayStr), [days, game, todayStr]);
+  const today = useMemo(() => starsToday(days, game, todayStr), [days, game, todayStr]);
   // migrate returns the same object when there is nothing to do, so this writes once,
   // on the first load of an old save, and never again.
   useEffect(() => { if (game !== gameNorm) save(game); }, [game, gameNorm]);
@@ -54,6 +60,15 @@ export default function useHatchery(store, { total }) {
     if (Number.isFinite(game.baseline)) return;
     save({ ...game, baseline: total });
   }, [store.loading, game, total]);
+
+  // Unticking a task whose star was already spent: the balance stays at zero and the star
+  // comes off tomorrow's limit instead. Watching the numbers rather than the untick catches
+  // it however it happened — a goal's page, another device, a restored backup.
+  useEffect(() => {
+    if (store.loading) return;
+    const next = settleDebt(game, total, todayStr);
+    if (next) save(next);
+  }, [store.loading, game, total, todayStr]);
 
   // The app's face: the picture you pinned, or the generic egg. Nothing else sets it —
   // it used to follow whatever you were raising, which meant the icon changed under you
@@ -83,6 +98,7 @@ export default function useHatchery(store, { total }) {
     game,
     total,
     balance: stars(game, total).balance,
+    today,
     faceSprite: face ? spriteFor(face.species, face.stage) : MYSTERY_EGG,
     bootSprite: bootIcon ? spriteFor(bootIcon.species, bootIcon.stage) : MYSTERY_EGG,
 

@@ -55,7 +55,7 @@ export default function Ledger() {
     onRemove: (id) => setGoalFilter((f) => (f === id ? null : f)),
   });
   const tasks = useTasks(store, { todayStr, goals, ask });
-  const hatchery = useHatchery(store, { total: tasks.completedTotal });
+  const hatchery = useHatchery(store, { days: tasks.days, todayStr });
   // Every key on the server, in the order they are read and written to a backup.
   const stored = [...goals.stored, ...tasks.stored, ...hatchery.stored];
   useLoad(store, stored);
@@ -64,12 +64,14 @@ export default function Ledger() {
   const openAddTask = (opts = {}) => setTaskDraft(newTask({ ...opts, dateStr: opts.dateStr || selectedDateStr, todayStr }));
   const openEditTask = (task, opts = {}) => setTaskDraft(editTask(task, { ...opts, dateStr: opts.dateStr || selectedDateStr }));
 
-  // Only a completion flies. Unticking is a correction, and animating an undo would
-  // celebrate the wrong thing — the counter just drops.
+  // Only a completion that earns a star flies. Unticking is a correction, and animating
+  // an undo would celebrate the wrong thing — the counter just drops; and once today's
+  // limit is reached a tick earns nothing, so nothing flies to the counter.
   const tickFromDay = (dateStr, taskId, fromRect) => {
     const wasComplete = tasks.isDone(dateStr, taskId);
+    const earns = !wasComplete && hatchery.today.ticked < hatchery.today.limit;
     tasks.toggleComplete(dateStr, taskId);
-    if (!wasComplete) stars.launch(fromRect);
+    if (earns) stars.launch(fromRect);
   };
 
   // The only way out, now that a device stays signed in indefinitely. Every batched write
@@ -169,6 +171,7 @@ export default function Ledger() {
             tasks={tasks}
             goals={goals}
             faceSprite={hatchery.faceSprite}
+            starsToday={hatchery.today}
             onTick={tickFromDay}
             onAddTask={openAddTask}
             onEditTask={openEditTask}
