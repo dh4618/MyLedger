@@ -1793,3 +1793,11 @@ div.dt-creature-card { cursor: default; }
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ---- Rarity ----
+   One to three sparkles. Common is quiet, in the muted ink; Rare and Legendary take the
+   accent, so the rarer pets are the ones that catch the eye in a grid of them. */
+.dt-tier { display: inline-flex; align-items: center; gap: 2px; vertical-align: middle; color: var(--muted); line-height: 1; }
+.dt-tier-rare, .dt-tier-legendary { color: var(--accent); }
+.dt-tier-name { margin-left: 5px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+.dt-tada-card .dt-tier { margin-top: 6px; }

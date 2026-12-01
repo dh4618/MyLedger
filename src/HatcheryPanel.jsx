@@ -3,11 +3,12 @@ import { Sparkles } from 'lucide-react';
 import { useLang } from './i18n/LanguageProvider';
 import Pixel from './Pixel';
 import Pet from './Pet';
+import TierBadge from './TierBadge';
 import { spriteFor, contentBox, MYSTERY_EGG, PIXEL_STAR_SMALL } from './pixels';
 import { ROOM, LAYER, WALK_SWAY, playArea, spreadOut, lanesFor, clutchSpots } from './items';
 import { roomScene } from './room';
 import { useTheme } from './ThemeProvider';
-import { stars, collection, activeEntry, progressOf, nextStage, stageOf, album, isPinned, residents, knownSpecies, FEED_COST } from './game';
+import { stars, collection, activeEntry, progressOf, nextStage, stageOf, album, isPinned, residents, knownSpecies, tierOf, FEED_COST } from './game';
 import { seedAt, seedFromId } from './seeds';
 
 // ---- the room ----
@@ -139,8 +140,9 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
   useEffect(() => () => clearTimeout(petTimer.current), []);
 
   const activeProgress = progressOf(active);
-  const step = active ? nextStage(activeProgress) : null;
-  const activeStage = active ? stageOf(activeProgress) : null;
+  const activeTier = active ? tierOf(active.species) : null;
+  const step = active ? nextStage(activeProgress, activeTier) : null;
+  const activeStage = active ? stageOf(activeProgress, activeTier) : null;
   const canFeed = !!active && !!step && balance >= FEED_COST;
 
   // Every name in the panel comes through here, which is what makes "you don't know
@@ -331,7 +333,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
             label={creatureName(active.species)}
           />
           <div className="dt-raise-body">
-            <div className="dt-raise-name">{creatureName(active.species)}</div>
+            <div className="dt-raise-name">{creatureName(active.species)} <TierBadge tier={activeTier} size={14} /></div>
             <div className="dt-raise-stage">{stageName(activeStage)}</div>
             {step ? (
               <>
@@ -380,7 +382,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
         {rows.map((row) => {
           const unopened = !row.species;
           const isActive = game.activeId === row.id;
-          const grown = !unopened && !nextStage(row.progress);
+          const grown = !unopened && !nextStage(row.progress, row.tier);
           const body = (
             <>
               {/* Canvas-fit, so every picture is the same square and every creature
@@ -398,6 +400,10 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
                 fit="canvas"
                 label={unopened ? t('game.mysteryEgg') : creatureName(row.species)}
               />
+              {/* Rarity shows as soon as the egg is opened, before the name does: what
+                  kind of find it is is the first thing you learn, and the name is
+                  still the payoff for hatching it. */}
+              <TierBadge tier={row.tier} />
             </>
           );
           // Nothing is written under a picture. The name went first, then the stage:
@@ -452,7 +458,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
           </div>
           {pictures.map((row) => (
             <div key={row.species} className="dt-album-row">
-              <div className="dt-album-species">{creatureName(row.species)}</div>
+              <div className="dt-album-species">{creatureName(row.species)} <TierBadge tier={row.tier} size={14} /></div>
               <div className="dt-album-stages">
                 {row.stages.map((stage) => {
                   const pinned = isPinned(game, row.species, stage);
@@ -498,6 +504,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
           </div>
           <div className="dt-tada-word">{t('game.tada')}</div>
           <div className="dt-tada-name">{creatureName(tada.species)}</div>
+          <TierBadge tier={tierOf(tada.species)} size={14} withName />
           <div className="dt-tada-stage">{stageName(tada.stage)}</div>
         </div>
       </div>

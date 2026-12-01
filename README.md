@@ -393,6 +393,42 @@ else here — "has one of these ever hatched" is just "is any of them past the e
 the panel routes every name through one function, so the room, the collection, the album and
 the slot can't disagree about what you know.
 
+### Rarity
+
+Every pet is **Common**, **Rare** or **Legendary** (普通 / 稀有 / 传说), shown as one, two or
+three sparkles beside it in the collection, the album, the feeding card and on the hatch
+card, which also says the word. The tier is set beside the drawings, in the Hatchery-iOS
+repository's `art/creatures/animations.json` — `{ "id": "fox", "tier": "common" }` — and
+comes through `make-sprites.py --web` as `SPECIES_TIERS` in `src/creatureArt.js`. A pet with
+no tier is Common. All four pets are Common for now.
+
+Rarer pets are **earned rather than lucky**:
+
+- **No repeats.** An egg only ever holds a pet you don't have yet, counting opened eggs, so
+  every egg is a new find.
+- **Unlocks.** Common pets are always in the draw. Rare ones join once you have raised
+  `RARE_AFTER_ADULTS` (**two**) pets to adult, and Legendary ones once a Rare (or rarer) pet
+  is an adult. Adults stay adults, so nothing locks again, and pets you had before rarity
+  arrived count.
+- **Weighted per pet.** Within what is unlocked, each pet is weighted on its own by
+  `TIER_WEIGHT` — Common 6, Rare 3, Legendary 1 — so commons usually come first, and adding
+  pets to a tier never makes each one of them more likely. A per-tier percentage would: with
+  "20% legendary" split between two legendaries, each would beat each of eight commons.
+- **Slower to grow.** `TIER_STEPS` gives each tier its meals per stage.
+
+So **the store only sells an egg while there is a new pet for it** (`eggsWaiting() > 0`),
+and otherwise says why and what to do next (`eggBlock()`): the eggs you hold already have
+every pet you can find, *raise N more pets to adult* for Rare, *raise a Rare pet to adult*
+for Legendary, or *you've found every pet*. That comes before the shelf and the price,
+since neither room nor stars would help.
+
+Eggs bought before rarity — when there may be more unopened eggs than new pets — still
+open: into a pet you don't have, or with nothing new left at all, any pet. Repeats you
+already own stay.
+
+The rules are `tierOf`, `unlocks`, `eggPool`, `eggsWaiting`, `eggBlock` and `openEgg` in
+`src/game.js`; the phone apps match them through the parity fixtures.
+
 ### The room
 
 At the top of the tab is a **room**: a papered wall, a brick dado, a nest on the left and
@@ -572,13 +608,16 @@ have no other way to agree, so the node suite holds them to each other.
 
 > **The pacing and the price are currently turned down for testing**: `STAGE_STEPS` is
 > `[1, 1, 1]` and `EGG_PRICE` is `1`, so the whole loop runs in a handful of taps. Put
-> them back to `[5, 10, 15]` and `10` before this is used for real. The cushion's price in
+> them back to `[5, 10, 15]` and `10` before this is used for real. `TIER_STEPS` is
+> `[1, 1, 1]` for every tier in the same way; for real it is Common `[5, 10, 15]`, Rare
+> `[8, 15, 22]` and Legendary `[10, 20, 30]`. The cushion's price in
 > `items.js` is a testing value in the same way — what furniture should cost is a decision
 > for when there is a catalogue of it rather than one worked example.
 
 ### The store
 
-Two kinds of row. The **mystery egg**, which you buy as many of as the shelf holds, and
+Two kinds of row. The **mystery egg**, which you buy as many of as the shelf holds — while
+there is a new pet for it (see [Rarity](#rarity)) — and
 one row for **every priced item in the catalogue** — rendered from `FOR_SALE` in
 `items.js`, so a new wallpaper or a second nest appears here, named and priced, without
 `StorePanel.jsx` being touched.

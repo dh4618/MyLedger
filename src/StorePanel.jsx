@@ -5,7 +5,7 @@ import { MYSTERY_EGG, PIXEL_STAR, PIXEL_STAR_SMALL } from './pixels';
 import { FOR_SALE } from './items';
 import { thumbOf } from './room';
 import { useTheme } from './ThemeProvider';
-import { stars, isOwned, eggsLeft, EGG_PRICE, MAX_EGGS } from './game';
+import { stars, isOwned, eggsLeft, eggBlock, EGG_PRICE, MAX_EGGS } from './game';
 
 // The art on a shop row, at the largest whole scale that fits the box.
 //
@@ -42,7 +42,9 @@ export default function StorePanel({ game, total, onBuy, onBuyItem }) {
   const { themeId } = useTheme();
   const { balance } = stars(game, total);
   const spaces = eggsLeft(game);
-  const canBuy = spaces > 0 && balance >= EGG_PRICE;
+  // An egg is only sold while there is a new pet for it to hold.
+  const block = eggBlock(game);
+  const canBuy = !block && spaces > 0 && balance >= EGG_PRICE;
 
   return (
     <div className="dt-page">
@@ -69,9 +71,17 @@ export default function StorePanel({ game, total, onBuy, onBuyItem }) {
           <Pixel sprite={PIXEL_STAR_SMALL} size={14} /> {EGG_PRICE}
         </button>
       </div>
-      {/* Two reasons the button can be off, and they want different words: the shelf
-          is full, or you are short. Full comes first — stars will not help. */}
-      {spaces === 0 ? (
+      {/* Three reasons the button can be off, and they want different words: there is
+          no new pet for an egg to hold, the shelf is full, or you are short. In that
+          order — neither stars nor room will help the first, and stars won't help the
+          second. The first says what to do to find more. */}
+      {block ? (
+        <div className="dt-hint" style={{ marginTop: 6 }} data-egg-block={block.reason}>
+          {block.reason === 'rare'
+            ? t(block.need === 1 ? 'game.eggRareOne' : 'game.eggRare', { n: block.need })
+            : t(`game.egg${block.reason[0].toUpperCase()}${block.reason.slice(1)}`)}
+        </div>
+      ) : spaces === 0 ? (
         <div className="dt-hint" style={{ marginTop: 6 }}>{t('game.eggsFull', { max: MAX_EGGS })}</div>
       ) : balance < EGG_PRICE ? (
         <div className="dt-hint" style={{ marginTop: 6 }}>
