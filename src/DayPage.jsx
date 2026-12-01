@@ -3,10 +3,10 @@ import { Plus, ChevronLeft, ChevronRight, CalendarDays, Flame } from 'lucide-rea
 import { useLang } from './i18n/LanguageProvider';
 import Pixel from './Pixel';
 import ProgressBar from './ProgressBar';
+import { BonusChest } from './Quest';
 import TaskRow from './TaskRow';
 import { GoalIcon, hasGoalIcon } from './goalIcons';
 import { toDateStr, fromDateStr, addDays, startOfWeek, formatHeadline } from './dates';
-import { PIXEL_STAR_SMALL } from './pixels';
 import { NO_GOAL_ID, NO_GOAL_COLOR } from './goals';
 
 // The Day tab: the goal filters, the date and the week strip, then the day's progress,
@@ -17,7 +17,7 @@ import { NO_GOAL_ID, NO_GOAL_COLOR } from './goals';
 // dayView() for that day and filter, which Ledger works out anyway for the header's
 // mascot. `tasks` and `goals` are the hooks.
 export default function DayPage({
-  view, dateStr, onPickDate, filter, onFilter, onOpenCalendar, tasks, goals, faceSprite, starsToday, onTick, onAddTask,
+  view, dateStr, onPickDate, filter, onFilter, onOpenCalendar, tasks, goals, faceSprite, onTick, onAddTask, bonus, onCollectBonus, onOpenQuest,
   onEditTask,
 }) {
   const { t, locale, weekdayLetters } = useLang();
@@ -119,7 +119,15 @@ export default function DayPage({
         </div>
       </div>
 
-      <ProgressBar done={view.done} total={view.tasks.length} scopeLabel={filterName} />
+      {/* The chest is today's only: the bonus is for finishing today, and gone at midnight. */}
+      <ProgressBar
+        done={view.done}
+        total={view.tasks.length}
+        scopeLabel={filterName}
+        aside={dateStr === todayStr && bonus
+          ? <BonusChest state={bonus} onCollect={onCollectBonus} onOpenQuest={onOpenQuest} />
+          : null}
+      />
 
       {/* Only on today. The streak is about today whichever day you're looking at, so
           showing it while you browse last Tuesday would read as a fact about that day. */}
@@ -131,7 +139,6 @@ export default function DayPage({
         </div>
       )}
 
-      <StarsToday today={starsToday} t={t} />
 
       <div className="dt-body">
         {view.tasks.length === 0 && (
@@ -185,34 +192,5 @@ export default function DayPage({
 
       <button className="dt-fab" onClick={() => onAddTask()}><Plus size={26} /></button>
     </>
-  );
-}
-
-// Today's stars against today's limit: a slot per star a day can earn — filled as they
-// are earned, open while there are more to earn, and struck through when one is taken
-// back for a task unticked after its star was spent. On every day you look at, not only
-// today's page, because ticking last week's tasks still earns today's stars.
-function StarsToday({ today, t }) {
-  if (!today) return null;
-  const { earned, limit, max, takenBack, tomorrowLimit } = today;
-  const notes = [];
-  if (takenBack > 0) notes.push(t('stars.takenToday', { n: takenBack }));
-  else if (limit > 0 && earned >= limit) notes.push(t('stars.full'));
-  if (tomorrowLimit < max) notes.push(t('stars.takenTomorrow', { n: max - tomorrowLimit }));
-  return (
-    <div className={`dt-stars-line ${limit > 0 && earned >= limit ? 'full' : ''}`}>
-      <span className="slots" aria-hidden="true">
-        {Array.from({ length: max }, (_, i) => {
-          const state = i < earned ? 'earned' : i < limit ? 'open' : 'taken';
-          return (
-            <span key={i} className={`slot ${state}`} data-slot={state}>
-              <Pixel sprite={PIXEL_STAR_SMALL} size={12} />
-            </span>
-          );
-        })}
-      </span>
-      <span className="count">{t('stars.today', { n: earned, max: limit })}</span>
-      {notes.map((note) => <span key={note} className="hint">· {note}</span>)}
-    </div>
   );
 }

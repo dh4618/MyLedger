@@ -148,7 +148,7 @@ export const signIn = (page, { lang = 'en', local = {} } = {}) => page.addInitSc
 // for itself afterwards. Two suites used to build their own browser for it, each with
 // a hand-copied mock backend, and one copy drifted and crashed on a single-row upsert.
 export async function launch({
-  seed = {}, lang = 'en', local = {}, hold = 0, reducedMotion = false,
+  seed = {}, lang = 'en', local = {}, hold = 0, reducedMotion = false, rewards = 'auto',
   viewport = { width: 402, height: 874 },
 } = {}) {
   await serve();
@@ -158,6 +158,12 @@ export async function launch({
   await mockSupabase(ctx, kv, { hold });
 
   const page = await ctx.newPage();
+  // A reached quest milestone covers the app until it is collected. Suites about something
+  // else collect it whenever it gets in the way; the quest's own suites pass
+  // rewards: 'manual' to see it.
+  if (rewards === 'auto') {
+    await page.addLocatorHandler(page.locator('.dt-reward-collect'), async (button) => { await button.click(); });
+  }
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   const noise = /Failed to load resource|ERR_CONNECTION|WebSocket|net::|fonts\.googleapis/i;

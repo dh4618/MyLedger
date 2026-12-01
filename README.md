@@ -200,7 +200,10 @@ the web view, so a theme change reaches the status bar on the next launch, not i
 
 ## Language
 
-**Manage → Language** switches between English and 简体中文. The choice is saved to your
+**Manage → Language** opens a page listing every language, each written in its own
+script, with the current one ticked; choosing one switches to it and goes back. A row of
+buttons held two languages; a list holds however many there come to be, so adding one to
+`LANGUAGES` puts it on the page with no screen to change. The choice is saved to your
 account, so a new device picks it up after signing in. On a device that has never chosen,
 the initial language comes from the browser's own preference — any `zh*` locale starts in
 Chinese.
@@ -262,7 +265,8 @@ They used to be sheets pulled up over the day page, which meant the day was alwa
 underneath, "Day" meant *close whatever is open*, and which tab read as current had to be
 derived from which sheet was up. One `tab` state says it now.
 
-**Tapping the star count goes to the Store**, which is the only thing stars are for. The
+**Tapping the star count opens the daily quest**, which is where stars come from (see
+[The daily quest](#the-daily-quest)); the ring round its star is today's progress. The
 count lives in the header rather than on a page so it is there on every tab — and so a
 flying star always has somewhere to land.
 
@@ -685,8 +689,8 @@ can produce that, but a hand-edited blob can.
 ### Earning a star
 
 The **star total sits in the header**, so it's there on every tab and a flying star always
-has somewhere to land. Ticking a task **throws** one from the checkbox, carrying a **+1**,
-and the counter squeezes as it arrives.
+has somewhere to land. Collecting a quest reward **throws** its stars from the Collect
+button, one after another, each carrying a **+1**, and the counter squeezes as each arrives.
 
 **It is a throw, not a slide.** Three nested elements, one motion each: the outer carries the
 star along the straight line between the two points, the middle adds the rise and fall that
@@ -717,37 +721,50 @@ animation ends — and it's clamped at zero so unticking mid-flight can't show a
 Stars in flight are `position: fixed` with `pointer-events: none`. Without that, one passing
 over a row would eat the tap, and ticking three things quickly would miss.
 
-**Unticking is quiet**: the count drops with no flight and no −1. It's a correction, not
-something to celebrate. And under `prefers-reduced-motion` no star is launched at all — the
-count still updates, it just arrives without the journey.
+**Unticking is quiet**: the count stays where it is — collected rewards are kept — and
+nothing flies. Under `prefers-reduced-motion` no star is launched at all: the count still
+updates, it just arrives without the journey.
 
-**Stars are derived, never banked.** `balance = earned − baseline − spent + forgiven`,
-where `earned` is what the ticks have earned (below), the baseline is that count captured
-once, the first time the hatchery runs, and `spent` is eggs bought plus meals fed. That is
-how stars start at zero without a migration, and it means unticking a task takes its star
-back — the balance is a view of the log less what you have bought with it, not a parallel
-ledger that can disagree with it.
+**Stars are derived, never banked.** `balance = earned − baseline − spent + forgiven`, where
+`earned` is the quest's collected rewards (below) plus what ticks from before the quest
+earned, the baseline is that count captured once, the first time the hatchery runs, and
+`spent` is eggs bought plus meals fed. That is how stars start at zero without a migration.
 
-**A day earns at most five** (`DAILY_STARS` in `game.js`). A star counts toward the day the
-task was **ticked**, not the day it is on: every tick saves today's key beside it, in
-`days[date].tickedOn[taskId]`, so catching up on last week, or ticking tomorrow's tasks
-today, still earns no more than five today. A sixth tick still ticks — the task is done,
-and the streak and the report say so — but no star flies. A tick saved before the limit
-has no day and counts as it always did, with no limit, so nobody's stars dropped when it
-arrived. A day still to come earns nothing yet.
+### The daily quest
 
-**Unticking with nothing to take back costs tomorrow.** When a task is unticked after its
-star was spent, the balance would go below zero. Instead it stays at zero and the star
-comes off **tomorrow's limit**: `settleDebt` records `debts[tomorrow] += 1`, and `forgiven`
-counts the stars those debts stood in for. More than five owed carries on to the days
-after, five a day. It watches the numbers rather than the untick, so it catches a debt
-however it came about — a goal's page, a restored backup. A tick, a spend and an untick
-can't make a star out of nothing, and the next star you earn shows as one.
+**Stars come from the daily quest, not from each tick.** Ticking tasks reaches its milestones
+— `QUEST` in `game.js`: **1 task pays 1 star, 3 tasks 2 more, 5 tasks 2 more**, so a day pays at
+most five however many tasks are ticked. That is what stops a thousand made-up tasks buying
+everything in a day, without a limit that reads as a limit.
 
-**The Day page says where today stands**: a slot for each of today's five stars, filled as
-they are earned, struck through when one is taken back, with a word when the day is full or
-tomorrow will be short. It is on every day's page, not only today's, because ticking last
-week's tasks earns today's stars.
+- **A milestone pops up a reward**, a burst round its stars with **Collect**, and the popup
+  stays until you collect it: no backdrop to tap away, no Escape. Rewards waiting on an
+  earlier day — reached on another device, or the app closed mid-popup — pop up when the app
+  opens, oldest first, so none is lost (`pendingRewards`).
+- **A task counts on the day it was ticked**, not the day it is on: every tick saves today's
+  key beside it, in `days[date].tickedOn[taskId]`, so catching up on last week counts toward
+  today's quest. A day still to come pays nothing yet.
+- **Collected rewards are kept.** What was collected is written down per day (`claims`), and
+  the stars are worked out from that list. Unticking afterwards takes nothing back, and
+  ticking again doesn't pay twice; two devices collecting the same reward pay it once.
+- **The ring round the header's star** has a segment per task up to five, filled as today's
+  tasks are ticked. Tapping the counter opens the quest: today's count, each milestone
+  collected, ready or still to reach, and the bonus.
+
+**The all-done bonus.** A chest sits at the end of today's progress bar. When every task on
+today's page is ticked — the whole day, not the goal filter's view of it — it shakes with a
+dot on it; tap it for **1 more star** (`BONUS_STARS`). It is today's or nothing: not collected
+by midnight, it's gone. Once collected it stays, like the milestones, and the chest is open.
+The game is told whether the day is all done (`allDone`) rather than working it out, since
+which tasks a day has is the schedule's business.
+
+**Saves from before the quest keep their stars.** Before it, every tick earned a star of its
+own, at most `DAILY_STARS` (five) a day, with unticks after spending owed back from coming
+days (`debts`). The first time a save runs with the quest, `questFrom` is set to that day
+(`startQuest`): ticks from before it still count under those rules, and from that day on
+ticks count toward the quest instead — today's ticks pop up as rewards and are paid again
+by collecting them, so nothing is lost. Unticking an old task after its star was spent is let
+off (`settleDebt` adds to `forgiven`), so the balance never goes below zero.
 
 Growth, by contrast, **is** banked, and deliberately so. Untick a task after feeding and you
 go a star down; the meal is not regurgitated. Growth is what you bought with the star, and

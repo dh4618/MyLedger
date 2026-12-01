@@ -178,6 +178,42 @@ export const PIXEL_SPARKLE = {
   ],
 };
 
+// The all-done bonus: a chest, shut until it is collected, then open. One colour, like the
+// star: a gap for the seam under the lid and a notch for the lock, so it reads as a chest
+// in whatever colour it is drawn in.
+export const PIXEL_CHEST = {
+  w: 12, h: 10,
+  palette: ['currentColor'],
+  rows: [
+    '..00000000..',
+    '.0000000000.',
+    '000000000000',
+    '000000000000',
+    '............',
+    '00000..00000',
+    '00000..00000',
+    '000000000000',
+    '000000000000',
+    '000000000000',
+  ],
+};
+export const PIXEL_CHEST_OPEN = {
+  w: 12, h: 10,
+  palette: ['currentColor'],
+  rows: [
+    '.0000000000.',
+    '000000000000',
+    '............',
+    '............',
+    '000000000000',
+    '0..........0',
+    '000000000000',
+    '000000000000',
+    '000000000000',
+    '000000000000',
+  ],
+};
+
 // "+1", drawn rather than typeset: a 13px mono glyph beside a 9px sprite looked like
 // a label stuck to the art. This is the same material as the star it rides with.
 export const PIXEL_PLUS_ONE = {

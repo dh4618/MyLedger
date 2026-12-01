@@ -16,7 +16,8 @@ const labelKey = (done, total) => {
 // filtering to one goal narrows the count to that goal — `scopeLabel` names it.
 // The reacting mascot lives in the header; duplicating it here would put the same
 // character on screen twice.
-export default function ProgressBar({ done, total, scopeLabel }) {
+// `aside` sits at the bar's end: today's bonus chest.
+export default function ProgressBar({ done, total, scopeLabel, aside = null }) {
   const { t } = useLang();
 
   // Nothing to show a ratio for; the empty state carries the mascot instead.
@@ -46,6 +47,7 @@ export default function ProgressBar({ done, total, scopeLabel }) {
           <div className="dt-progress-fill" style={{ width: `${pct}%` }} />
         </div>
       </div>
+      {aside}
     </div>
   );
 }

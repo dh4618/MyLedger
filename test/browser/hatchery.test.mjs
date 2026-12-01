@@ -57,20 +57,20 @@ async function run() {
     await browser.close();
   }
 
-  // ---- ticking a task earns a star; unticking takes it back ----
+  // ---- ticking a task reaches the quest's first star; unticking keeps it ----
   {
     const { browser, page, errors } = await launch({ seed: seed({ baseline: 0, spent: 0, eggs: [], creatures: [], activeId: null }) });
     const water = () => page.locator('.dt-task-row', { hasText: 'Water plants' }).locator('.dt-checkbox');
     await water().click();
     await page.waitForTimeout(400);
     await openHatchery(page);
-    check('ticking a task earns a star', await balance(page) === 1, String(await balance(page)));
+    check('ticking a task earns the first quest star', await balance(page) === 1, String(await balance(page)));
     await page.locator('.dt-tab[data-tab="day"]').click();        // back to the day
     await page.waitForTimeout(200);
     await water().click();                                        // untick the same one
     await page.waitForTimeout(400);
     await openHatchery(page);
-    check('unticking takes the star back', await balance(page) === 0, String(await balance(page)));
+    check('unticking keeps a collected star', await balance(page) === 1, String(await balance(page)));
     check('no errors', errors.length === 0, errors.join(' | '));
     await browser.close();
   }
@@ -523,13 +523,14 @@ async function run() {
       check(`and the FAB is too at ${tab}`, await page.locator('.dt-fab').count() === 0);
     }
 
-    // Tapping the star count is the other way to the store.
+    // Tapping the star count opens the daily quest, over whichever tab is open.
     await page.locator('.dt-tab[data-tab="day"]').click();
     await page.waitForTimeout(200);
     await page.locator('.dt-star-count').click();
-    await page.waitForSelector('.dt-shop-card');
-    check('tapping the star count goes to the store',
-      await page.locator('.dt-tab[data-tab="store"]').getAttribute('aria-current') === 'page');
+    await page.waitForSelector('.dt-quest-sheet');
+    check('tapping the star count opens the quest',
+      await page.locator('.dt-tab[data-tab="day"]').getAttribute('aria-current') === 'page');
+    await page.locator('.dt-quest-sheet .dt-icon-btn').click();
 
     await page.locator('.dt-tab[data-tab="day"]').click();
     await page.waitForTimeout(250);

@@ -14,13 +14,21 @@ const seed = (game, extraDays = {}) => ({
 });
 const counter = (page) => page.locator('.dt-star-count');
 const row = (page, name) => page.locator('.dt-task-row', { hasText: name });
+// Stars come from the daily quest now: ticking reaches a milestone, and collecting it throws
+// its stars from the Collect button to the counter.
+const collectBtn = (page) => page.locator('.dt-reward-collect');
+const tickAndCollect = async (page, name) => {
+  await row(page, name).locator('.dt-checkbox').click();
+  await collectBtn(page).waitFor();
+  await collectBtn(page).click();
+};
 
 async function run() {
   // ---- the counter ----
   {
     const past = {};
     for (let i = 1; i <= 4; i++) past[daysAgo(i)] = { oneOff: [{ id: 'o' + i, name: 'x', goalId: GID }], completed: { ['o' + i]: true }, removedRecurring: [] };
-    const { browser, page, errors } = await launch({ seed: seed({ baseline: 0, spent: 0, eggs: [], creatures: [], activeId: null, activeFrom: 0 }, past) });
+    const { browser, page, errors } = await launch({ rewards: 'manual', seed: seed({ baseline: 0, spent: 0, eggs: [], creatures: [], activeId: null, activeFrom: 0 }, past) });
     check('the header shows a star total', await counter(page).count() === 1);
     check('and it matches the balance', (await counter(page).innerText()).trim() === '4', await counter(page).innerText());
     check('it is visible on the day page without opening anything', await counter(page).isVisible());
@@ -35,15 +43,18 @@ async function run() {
     await browser.close();
   }
 
-  // ---- ticking: the flight, the +1, and the count ----
+  // ---- collecting: the flight, the +1, and the count ----
   {
-    const { browser, page, errors } = await launch({ seed: seed() });
+    const { browser, page, errors } = await launch({ rewards: 'manual', seed: seed() });
     check('starts at zero', (await counter(page).innerText()).trim() === '0');
 
     await row(page, 'Water plants').locator('.dt-checkbox').click();
+    check('a tick throws no star of its own', await page.locator('.dt-star-flight').count() === 0);
+    await collectBtn(page).waitFor();
+    await collectBtn(page).click();
     // Catch the flight mid-air before its animation ends and it removes itself.
     const inFlight = await page.locator('.dt-star-flight').count();
-    check('a star takes off when you tick', inFlight === 1, String(inFlight));
+    check('a star takes off when you collect', inFlight === 1, String(inFlight));
     // The +1 is drawn now, not typeset, so there is no text to match — the sprite is.
     check('and it carries a drawn +1', await page.locator('.dt-star-flight .dt-star-plus').count() === 1);
 
@@ -77,7 +88,8 @@ async function run() {
 
     const header = await page.locator('.dt-star-count').evaluate((el) => ({
       rects: el.querySelectorAll('rect').length,
-      paths: el.querySelectorAll('path, circle, polygon, polyline').length,
+      // The quest's ring round the star is drawn as arcs; the star inside it is pixels.
+      paths: [...el.querySelectorAll('path, circle, polygon, polyline')].filter((n) => !n.closest('.dt-quest-ring > svg')).length,
     }));
     check('the counter it lands in is made of the same pixels', header.rects > 0 && header.paths === 0,
       JSON.stringify(header));
@@ -139,37 +151,45 @@ async function run() {
     await browser.close();
   }
 
-  // ---- ticking a second task while the first is still flying ----
+  // ---- a reward of two: both in the air at once ----
   {
-    const { browser, page } = await launch({ seed: seed() });
-    await row(page, 'Water plants').locator('.dt-checkbox').click();
-    await row(page, 'Stretch').locator('.dt-checkbox').click();
+    // Two ticked already, and the first milestone collected: the third tick reaches the
+    // second, which pays two.
+    const T = todayStr();
+    const days = { [T]: { oneOff: [{ id: 'a', name: 'A', goalId: GID }, { id: 'b', name: 'B', goalId: GID }],
+      completed: { a: true, b: true }, tickedOn: { a: T, b: T }, removedRecurring: [] } };
+    const { browser, page } = await launch({ rewards: 'manual', seed: seed({ baseline: 0, spent: 1, eggs: [], creatures: [], activeId: null, questFrom: T, claims: { [T]: [1] } }, days) });
+    check('one collected and spent: zero', (await counter(page).innerText()).trim() === '0');
+    await tickAndCollect(page, 'Water plants');
     check('two stars can be in the air at once', await page.locator('.dt-star-flight').count() === 2,
       String(await page.locator('.dt-star-flight').count()));
     check('and the counter holds back both', (await counter(page).innerText()).trim() === '0', await counter(page).innerText());
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(1400);
     check('both land and clear', await page.locator('.dt-star-flight').count() === 0);
     check('and both counted', (await counter(page).innerText()).trim() === '2', await counter(page).innerText());
     await browser.close();
   }
 
-  // ---- unticking: quiet ----
+  // ---- unticking: quiet, and what was collected stays ----
   {
-    const { browser, page } = await launch({ seed: seed() });
-    await row(page, 'Water plants').locator('.dt-checkbox').click();
+    const { browser, page } = await launch({ rewards: 'manual', seed: seed() });
+    await tickAndCollect(page, 'Water plants');
     await page.waitForTimeout(900);
     check('one star earned', (await counter(page).innerText()).trim() === '1');
     await row(page, 'Water plants').locator('.dt-checkbox').click();
     check('unticking launches nothing', await page.locator('.dt-star-flight').count() === 0);
     await page.waitForTimeout(400);
-    check('but the counter drops', (await counter(page).innerText()).trim() === '0', await counter(page).innerText());
+    check('and the collected star stays', (await counter(page).innerText()).trim() === '1', await counter(page).innerText());
+    await row(page, 'Water plants').locator('.dt-checkbox').click();
+    await page.waitForTimeout(400);
+    check('ticking it again pays nothing twice', await collectBtn(page).count() === 0);
     await browser.close();
   }
 
   // ---- reduced motion ----
   {
-    const { browser: b, page: p } = await launch({ seed: seed(), reducedMotion: true });
-    await p.locator('.dt-task-row', { hasText: 'Water plants' }).locator('.dt-checkbox').click();
+    const { browser: b, page: p } = await launch({ rewards: 'manual', seed: seed(), reducedMotion: true });
+    await tickAndCollect(p, 'Water plants');
     check('reduced motion launches no flight', await p.locator('.dt-star-flight').count() === 0);
     await p.waitForTimeout(400);
     check('but the star is still counted', (await p.locator('.dt-star-count').innerText()).trim() === '1',
@@ -180,7 +200,7 @@ async function run() {
   // ---- layout and i18n ----
   {
     for (const [lang, theme] of [['en', 'rose-pine-dawn'], ['zh-CN', 'dracula']]) {
-      const { browser, page, errors } = await launch({ seed: { ...seed(), theme }, lang });
+      const { browser, page, errors } = await launch({ rewards: 'manual', seed: { ...seed(), theme }, lang });
       check(`${lang}/${theme}: the counter renders`, await counter(page).isVisible());
       for (const w of [402, 440]) {
         await page.setViewportSize({ width: w, height: 874 });
