@@ -4,7 +4,7 @@
 // thing that earns anything, and nothing here can tick a task on your behalf — the
 // report and the streak stay true whatever happens in here.
 
-import { SPECIES_IDS } from './pixels.js';
+import { SPECIES_IDS, SPECIES_TIERS } from './pixels.js';
 import { SLOTS, ACCESSORIES, itemById, defaultIn } from './items.js';
 import { seedFromId } from './seeds.js';
 
@@ -32,8 +32,38 @@ export const STAGE_STEPS = [1, 1, 1];
 // Cumulative, derived rather than written out a second time: these two used to be
 // separate hand-written lists, so changing the pacing in one left the other quietly
 // disagreeing about where a stage begins.
-export const STAGE_AT = STAGE_STEPS.reduce((acc, step) => [...acc, acc[acc.length - 1] + step], [0]);
+const cumulative = (steps) => steps.reduce((acc, step) => [...acc, acc[acc.length - 1] + step], [0]);
+export const STAGE_AT = cumulative(STAGE_STEPS);
 const STAGE_NAMES = ['egg', 'kid', 'young', 'adult'];
+
+// ---- rarity ----
+//
+// Every pet is Common, Rare or Legendary — set beside its drawings, in the Hatchery-iOS
+// repository's art/creatures/animations.json, and a pet with none is Common. Rarer pets
+// are earned rather than lucky:
+//
+//   - an egg only ever holds a pet you don't have yet, so there are no repeats;
+//   - Rare pets can only come out of an egg once you have raised RARE_AFTER_ADULTS pets
+//     to adult, and Legendary ones once you have raised a Rare (or rarer) one;
+//   - within what is unlocked, each pet is weighted on its own — TIER_WEIGHT — so commons
+//     usually come first, and adding pets to a tier never makes each one more likely;
+//   - rarer pets take more meals to grow (TIER_STEPS).
+//
+// `tiers` is { species: tier }, the art's, unless a test says otherwise.
+export const TIERS = ['common', 'rare', 'legendary'];
+export const TIER_WEIGHT = { common: 6, rare: 3, legendary: 1 };
+export const RARE_AFTER_ADULTS = 2;
+
+// Meals per stage, by tier. TESTING VALUES, like STAGE_STEPS: one meal a stage for every
+// tier, so the whole loop can be walked in a few taps. The real pacing, to put back with
+// the egg price: common [5, 10, 15], rare [8, 15, 22], legendary [10, 20, 30].
+export const TIER_STEPS = { common: STAGE_STEPS, rare: [1, 1, 1], legendary: [1, 1, 1] };
+
+export const tierOf = (species, tiers = SPECIES_TIERS) => {
+  const t = tiers && species ? tiers[species] : null;
+  return TIERS.includes(t) ? t : 'common';
+};
+const stageAtOf = (tier) => cumulative(TIER_STEPS[tier] || STAGE_STEPS);
 
 export const emptyGame = () => ({
   // The completed-task count when the hatchery first ran. Stars are earned above this
@@ -220,20 +250,26 @@ export function settleDebt(game, total, today) {
   return { ...g, forgiven: (g.forgiven || 0) + owed, debts };
 }
 
-export const stageOf = (progress) => {
+// Stages are by tier: a Rare pet takes more meals to reach each one.
+export const stageOf = (progress, tier = 'common') => {
+  const at = stageAtOf(tier);
   let i = 0;
-  while (i + 1 < STAGE_AT.length && progress >= STAGE_AT[i + 1]) i += 1;
+  while (i + 1 < at.length && progress >= at[i + 1]) i += 1;
   return STAGE_NAMES[i];
 };
 
-export const isFullyGrown = (progress) => progress >= STAGE_AT[STAGE_AT.length - 1];
+export const isFullyGrown = (progress, tier = 'common') => {
+  const at = stageAtOf(tier);
+  return progress >= at[at.length - 1];
+};
 
 // What the next stage costs and how far along this one is. Returns null once grown,
 // which is how the feeding card knows there is nothing left to feed.
-export function nextStage(progress) {
-  for (let i = 0; i + 1 < STAGE_AT.length; i += 1) {
-    if (progress < STAGE_AT[i + 1]) {
-      return { into: STAGE_NAMES[i + 1], from: STAGE_AT[i], to: STAGE_AT[i + 1], done: progress - STAGE_AT[i], need: STAGE_AT[i + 1] - STAGE_AT[i] };
+export function nextStage(progress, tier = 'common') {
+  const at = stageAtOf(tier);
+  for (let i = 0; i + 1 < at.length; i += 1) {
+    if (progress < at[i + 1]) {
+      return { into: STAGE_NAMES[i + 1], from: at[i], to: at[i + 1], done: progress - at[i], need: at[i + 1] - at[i] };
     }
   }
   return null;
@@ -253,9 +289,10 @@ export function activeEntry(game) {
 
 // ---- reducers: each returns a new game, or null when the action isn't allowed ----
 
-export function buyEgg(game, total, newId) {
+export function buyEgg(game, total, newId, tiers = SPECIES_TIERS) {
   const g = normalizeGame(game);
   if (g.eggs.length >= MAX_EGGS) return null;
+  if (eggsWaiting(g, tiers) <= 0) return null;
   const { balance } = stars(g, total);
   if (balance < EGG_PRICE) return null;
   return { ...g, spent: g.spent + EGG_PRICE, eggs: [...g.eggs, { id: newId, species: null, progress: 0 }] };
@@ -265,13 +302,69 @@ export function buyEgg(game, total, newId) {
 // than the yes-or-no so it can say which of the two reasons the button is off.
 export const eggsLeft = (game) => Math.max(0, MAX_EGGS - normalizeGame(game).eggs.length);
 
+// What is unlocked: Common always; Rare once RARE_AFTER_ADULTS pets are adults; Legendary
+// once a Rare or rarer one is. Adults only ever stay adults, so nothing locks again.
+export function unlocks(game, tiers = SPECIES_TIERS) {
+  const adults = collection(game, tiers).filter((r) => r.species && r.stage === 'adult');
+  return {
+    common: true,
+    rare: adults.length >= RARE_AFTER_ADULTS,
+    legendary: adults.some((r) => r.tier !== 'common'),
+    adults: adults.length,
+  };
+}
+
+// The pets an egg could hold: unlocked, and not one you have — counting opened eggs.
+export function eggPool(game, tiers = SPECIES_TIERS) {
+  const g = normalizeGame(game);
+  const had = new Set([...g.eggs, ...g.creatures].map((x) => x.species).filter(Boolean));
+  const open = unlocks(g, tiers);
+  return SPECIES_IDS.filter((s) => !had.has(s) && open[tierOf(s, tiers)]);
+}
+
+// How many more eggs there are new pets for: the pool, less the unopened eggs already
+// waiting for one of them. An egg is only sold while this is above zero, so no egg is
+// ever empty and none is ever a repeat.
+export function eggsWaiting(game, tiers = SPECIES_TIERS) {
+  const g = normalizeGame(game);
+  return eggPool(g, tiers).length - g.eggs.filter((e) => !e.species).length;
+}
+
+// Why no egg can be bought for a new pet, for the store to say what comes next: null
+// when one can; `held` when the eggs you have already hold every pet you can find;
+// `rare` with how many more adults it takes; `legendary`; or `all` when there is nothing
+// left to find.
+export function eggBlock(game, tiers = SPECIES_TIERS) {
+  const g = normalizeGame(game);
+  if (eggsWaiting(g, tiers) > 0) return null;
+  if (eggPool(g, tiers).length > 0) return { reason: 'held' };
+  const had = new Set([...g.eggs, ...g.creatures].map((x) => x.species).filter(Boolean));
+  const missing = SPECIES_IDS.filter((s) => !had.has(s)).map((s) => tierOf(s, tiers));
+  const open = unlocks(g, tiers);
+  if (!open.rare && missing.includes('rare')) return { reason: 'rare', need: RARE_AFTER_ADULTS - open.adults };
+  if (!open.legendary && missing.includes('legendary')) return { reason: 'legendary' };
+  return { reason: 'all' };
+}
+
 // Rolled once and written down. A collection that re-rolled on render would be
 // worthless, so `pick` is called here and the result is stored, never re-derived.
-export function openEgg(game, eggId, pick) {
+//
+// From the pool, each pet weighted by its tier. An egg bought before rarity — when the
+// pool may hold less than the eggs waiting — still opens: into any pet you don't have,
+// or, with nothing new left at all, any pet.
+export function openEgg(game, eggId, pick, tiers = SPECIES_TIERS) {
   const g = normalizeGame(game);
   const egg = g.eggs.find((e) => e.id === eggId);
   if (!egg || egg.species) return null;
-  const species = SPECIES_IDS[Math.abs(pick) % SPECIES_IDS.length];
+  const had = new Set([...g.eggs, ...g.creatures].map((x) => x.species).filter(Boolean));
+  let pool = eggPool(g, tiers);
+  if (!pool.length) pool = SPECIES_IDS.filter((s) => !had.has(s));
+  if (!pool.length) pool = SPECIES_IDS;
+  const weights = pool.map((s) => TIER_WEIGHT[tierOf(s, tiers)]);
+  let r = Math.abs(Math.trunc(pick)) % weights.reduce((a, b) => a + b, 0);
+  let i = 0;
+  while (r >= weights[i]) { r -= weights[i]; i += 1; }
+  const species = pool[i];
   return { ...g, eggs: g.eggs.map((e) => (e.id === eggId ? { ...e, species } : e)) };
 }
 
@@ -306,13 +399,13 @@ export const FEED_COST = 1;
 // Returns null when there is nothing to feed, nothing to feed it with, or it is
 // already grown — so the caller can leave the button disabled for exactly the reasons
 // this refuses.
-export function feed(game, total, id) {
+export function feed(game, total, id, tiers = SPECIES_TIERS) {
   const g = normalizeGame(game);
   const targetId = id || g.activeId;
   if (!targetId) return null;
   const entry = g.creatures.find((c) => c.id === targetId) || g.eggs.find((e) => e.id === targetId);
   if (!entry || !entry.species) return null;
-  if (isFullyGrown(progressOf(entry))) return null;
+  if (isFullyGrown(progressOf(entry), tierOf(entry.species, tiers))) return null;
   if (stars(g, total).balance < FEED_COST) return null;
   const grow = (x) => (x.id === targetId ? { ...x, progress: progressOf(x) + 1 } : x);
   return settle({
@@ -320,7 +413,7 @@ export function feed(game, total, id) {
     spent: g.spent + FEED_COST,
     eggs: g.eggs.map(grow),
     creatures: g.creatures.map(grow),
-  });
+  }, tiers);
 }
 
 // Expects a normalized game, and returns it unchanged — same reference — when there
@@ -331,9 +424,9 @@ export function feed(game, total, id) {
 // a grown creature sat in it earning nothing; now the slot is just which pet you are
 // looking at, and taking it off screen the moment it finished growing would be the
 // opposite of what you asked for.
-export function settle(game) {
+export function settle(game, tiers = SPECIES_TIERS) {
   const g = game;
-  const hatched = g.eggs.filter((e) => e.species && progressOf(e) >= STAGE_AT[1]);
+  const hatched = g.eggs.filter((e) => e.species && progressOf(e) >= stageAtOf(tierOf(e.species, tiers))[1]);
   if (!hatched.length) return g;
   return {
     ...g,
@@ -367,13 +460,16 @@ export function migrate(g, total) {
 // These no longer take the completed-task count. They used to, because progress was
 // partly a function of it; now progress is on the entry and nothing here depends on
 // the log at all. A `total` they quietly ignored would say the opposite.
-export function collection(game) {
+export function collection(game, tiers = SPECIES_TIERS) {
   const g = normalizeGame(game);
   const rows = [
     ...g.creatures.map((c) => ({ ...c, kind: 'creature', progress: progressOf(c) })),
     ...g.eggs.map((e) => ({ ...e, kind: 'egg', progress: progressOf(e) })),
   ];
-  rows.forEach((r) => { r.stage = r.species ? stageOf(r.progress) : 'egg'; });
+  rows.forEach((r) => {
+    r.tier = r.species ? tierOf(r.species, tiers) : null;
+    r.stage = r.species ? stageOf(r.progress, r.tier) : 'egg';
+  });
   return rows.sort((a, b) => b.progress - a.progress);
 }
 
@@ -423,6 +519,7 @@ export function album(game) {
     .filter((species) => bySpecies.has(species))
     .map((species) => ({
       species,
+      tier: tierOf(species),
       stages: STAGE_NAMES.filter((stage) => bySpecies.get(species).has(stage)),
     }));
 }

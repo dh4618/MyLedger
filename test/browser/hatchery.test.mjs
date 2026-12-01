@@ -372,7 +372,7 @@ async function run() {
       const holes = await page.evaluate(() => {
         // Every sprite must paint something; a sprite that lost its white would still
         // have rects, so also check that at least one is near-white where expected.
-        const svgs = [...document.querySelectorAll('.dt-collection .dt-pixel')];
+        const svgs = [...document.querySelectorAll('.dt-collection .dt-creature-card > .dt-pixel')];
         return svgs.map((s) => s.querySelectorAll('rect').length);
       });
       check(`${theme}: every collection sprite renders`, holes.length === 5 && holes.every((n) => n > 4), JSON.stringify(holes));
@@ -795,6 +795,50 @@ async function run() {
     saved.spent === MAX_EGGS * EGG_PRICE + KID_AT * FEED_COST + cushion.price,
     JSON.stringify({ spent: saved.spent }));
 
+    check('no errors', errors.length === 0, errors.join(' | '));
+    await browser.close();
+  }
+
+  // ---- rarity: the badge, and an egg only while there is a new pet for it ----
+  //
+  // The shipped pets are all Common for now, so this checks the plumbing — one
+  // sparkle, the store's reasons — rather than which pet is what.
+  {
+    const history = {};
+    for (let i = 1; i <= 10; i++) history[daysAgo(i)] = { oneOff: [], completed: { r1: true, r2: true }, removedRecurring: [] };
+    const held = {
+      baseline: 0, spent: 0, activeId: null,
+      creatures: [{ id: 'c1', species: 'fox', progress: ADULT_AT }, { id: 'c2', species: 'frog', progress: ADULT_AT }],
+      eggs: [{ id: 'e1', species: null, progress: 0 }, { id: 'e2', species: 'cat', progress: 0 }],
+    };
+    const { browser, page, kv, errors } = await launch({ seed: seed(held, history) });
+    await openStore(page);
+    check('with every pet left already in an egg, none is sold',
+      await page.locator('[data-buy="egg"] .dt-buy-btn').isDisabled());
+    check('and the store says so, not that you are short',
+      await page.locator('[data-egg-block="held"]').count() === 1
+      && !/more to afford/.test(await page.locator('.dt-page').innerText()),
+      await page.locator('.dt-page').innerText());
+    await openHatchery(page);
+    const tiers = await page.locator('.dt-collection .dt-creature-card').evaluateAll((els) =>
+      els.map((e) => e.querySelector('.dt-tier')?.dataset.tier || null));
+    check('every opened pet wears its tier, the unopened egg none',
+      JSON.stringify(tiers.slice().sort()) === JSON.stringify(['common', 'common', 'common', null].sort()), JSON.stringify(tiers));
+    check('a common badge is one sparkle',
+      await page.locator('.dt-collection .dt-tier').first().locator('.dt-pixel').count() === 1);
+    check('and is named for a screen reader',
+      await page.locator('.dt-collection .dt-tier').first().getAttribute('aria-label') === 'Common');
+    check('the album rows wear it too', await page.locator('.dt-album-row .dt-tier').count() >= 2);
+
+    // Opening the last egg, then raising nothing more: every pet is found.
+    await page.getByRole('button', { name: /Open/ }).first().click();
+    await page.waitForTimeout(400);
+    await openStore(page);
+    check('once every pet is found, the store says more are coming',
+      await page.locator('[data-egg-block="all"]').count() === 1, await page.locator('.dt-page').innerText());
+    await page.waitForTimeout(600);
+    const saved = JSON.parse(kv.game || '{}');
+    check('the last egg held the last pet', saved.eggs.find((e) => e.id === 'e1').species === 'inky', JSON.stringify(saved.eggs));
     check('no errors', errors.length === 0, errors.join(' | '));
     await browser.close();
   }

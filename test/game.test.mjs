@@ -5,12 +5,13 @@ import {
   album, hasPicture, pinIcon, clearIcon, isPinned, iconFor, residents, knownSpecies,
   MAX_EGGS, eggsLeft, isOwned, roomOf, buyItem, equip,
   DAILY_STARS, tickCounts, takenBack, dailyLimit, countedTicks, starsToday, settleDebt,
+  TIERS, TIER_WEIGHT, TIER_STEPS, RARE_AFTER_ADULTS, tierOf, unlocks, eggPool, eggsWaiting, eggBlock,
 } from '../src/game.js';
 import { withTick, withoutTask } from '../src/tasks.js';
 // The catalogue is pure on purpose — this suite reads it in plain node, which is why
 // the art lives in src/room.js and the numbers do not.
 import { ITEMS, SLOTS, FOR_SALE, LAYER, ROOM, itemById, defaultIn, itemsIn, clutchSpots, playArea, spreadOut, lanesFor, WALK_SWAY } from '../src/items.js';
-import { SPRITES, SPECIES_IDS, STAGES, PIXEL_ALPHABET, hasAltFrame, spriteFor, MYSTERY_EGG, headAnchor, contentBox } from '../src/pixels.js';
+import { SPECIES_TIERS, SPRITES, SPECIES_IDS, STAGES, PIXEL_ALPHABET, hasAltFrame, spriteFor, MYSTERY_EGG, headAnchor, contentBox } from '../src/pixels.js';
 
 // Boundaries come from STAGE_AT, never from literals: what these assert is "one below a
 // threshold is still the earlier stage, the threshold itself is the later one", and that
@@ -836,6 +837,101 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
     check('an empty debts object is dropped', !('debts' in normalizeGame({ debts: {} })));
     check('before the hatchery starts, nothing is settled', settleDebt({ ...emptyGame(), spent: 2 }, 0, T) === null);
   }
+}
+
+// ---- rarity ----
+//
+// The shipped art has every pet Common for now, so these pass a tier map of their own:
+// two commons, a rare and a legendary, in the album's order.
+{
+  const T = { fox: 'common', frog: 'common', cat: 'rare', inky: 'legendary' };
+  const RICH = 1000;
+  const grownAt = (tier) => { let p = 0; while (nextStage(p, tier)) p += 1; return p; };
+  const adult = (id, species) => ({ id, species, progress: grownAt(T[species]) });
+
+  check('every shipped pet has a tier', SPECIES_IDS.every((s) => TIERS.includes(SPECIES_TIERS[s])));
+  check('a pet with no tier is common', tierOf('fox', {}) === 'common' && tierOf('fox', { fox: 'mythic' }) === 'common');
+  check('a tier is read from the map', tierOf('cat', T) === 'rare' && tierOf('inky', T) === 'legendary');
+  check('an unopened egg has no tier', tierOf(null, T) === 'common');
+
+  // Growth by tier: each tier's stages are its own steps, added up.
+  for (const tier of TIERS) {
+    const steps = TIER_STEPS[tier];
+    const at = steps.reduce((acc, n) => [...acc, acc[acc.length - 1] + n], [0]);
+    check(`${tier}: hatches at ${at[1]}`, stageOf(at[1] - 1, tier) === 'egg' && stageOf(at[1], tier) === 'kid');
+    check(`${tier}: an adult at ${at[3]}`, stageOf(at[3] - 1, tier) === 'young' && stageOf(at[3], tier) === 'adult');
+    check(`${tier}: grown at ${at[3]}`, !isFullyGrown(at[3] - 1, tier) && isFullyGrown(at[3], tier) && nextStage(at[3], tier) === null);
+    check(`${tier}: the next stage costs its step`, nextStage(at[1], tier).need === steps[1]);
+  }
+
+  let g = { ...emptyGame(), baseline: 0 };
+  const open0 = unlocks(g, T);
+  check('a new game finds commons only', open0.common && !open0.rare && !open0.legendary && open0.adults === 0);
+  check('the pool is the commons, in album order', JSON.stringify(eggPool(g, T)) === '["fox","frog"]');
+  check('two eggs are waiting for them', eggsWaiting(g, T) === 2 && eggBlock(g, T) === null);
+
+  g = buyEgg(g, RICH, 'e1', T); g = buyEgg(g, RICH, 'e2', T);
+  check('two eggs bought', !!g && g.eggs.length === 2);
+  check('a third has no new pet to hold, so is not sold', buyEgg(g, RICH, 'e3', T) === null && eggsWaiting(g, T) === 0);
+  check('and the store hears why: the eggs hold them', eggBlock(g, T)?.reason === 'held');
+
+  g = openEgg(g, 'e1', 0, T);
+  check('the first roll is the first pet', g.eggs[0].species === 'fox');
+  g = openEgg(g, 'e2', 0, T);
+  check('an egg never holds a pet you have', g.eggs[1].species === 'frog');
+  check('with every common found, rare waits on two adults',
+    JSON.stringify(eggBlock(g, T)) === JSON.stringify({ reason: 'rare', need: RARE_AFTER_ADULTS }));
+
+  const rows = collection(g, T);
+  check('collection rows carry their tier', rows.every((r) => r.tier === 'common'));
+  check('an unopened egg row has none', collection({ ...g, eggs: [...g.eggs, { id: 'x', species: null, progress: 0 }] }, T)
+    .find((r) => r.id === 'x').tier === null);
+
+  // Raise them: an egg grows into a creature with the same id.
+  const raise = (game, id) => {
+    let h = selectPet(game, id);
+    for (let i = 0; i < 200 && h; i += 1) { const next = feed(h, RICH, id, T); if (!next) break; h = next; }
+    return h;
+  };
+  g = raise(g, 'e1');
+  check('one adult: one more to go', JSON.stringify(eggBlock(g, T)) === JSON.stringify({ reason: 'rare', need: 1 }));
+  g = raise(g, 'e2');
+  check('two adults unlock rare', unlocks(g, T).rare && !unlocks(g, T).legendary);
+  check('the rare pet is the pool', JSON.stringify(eggPool(g, T)) === '["cat"]' && eggsWaiting(g, T) === 1);
+
+  g = buyEgg(g, RICH, 'e3', T);
+  check('an egg for it is sold', !!g);
+  g = openEgg(g, 'e3', 12345, T);
+  check('and holds it', g.eggs.find((e) => e.id === 'e3').species === 'cat');
+  check('legendary waits on a rare adult', eggBlock(g, T)?.reason === 'legendary');
+  g = raise(g, 'e3');
+  check('a rare adult unlocks legendary', unlocks(g, T).legendary && JSON.stringify(eggPool(g, T)) === '["inky"]');
+  g = openEgg(buyEgg(g, RICH, 'e4', T), 'e4', 3, T);
+  check('the legendary pet comes out of the next egg', g.eggs.find((e) => e.id === 'e4').species === 'inky');
+  check('with every pet found, there is nothing left', eggBlock(g, T)?.reason === 'all' && buyEgg(g, RICH, 'e5', T) === null);
+
+  // Weighted, each pet on its own: fox 0–5, frog 6–11, cat 12–14, then round again.
+  const both = { ...emptyGame(), baseline: 0, creatures: [adult('a', 'inky'), adult('b', 'inky')], eggs: [{ id: 'e', species: null, progress: 0 }] };
+  check('the pool for a weighted roll', JSON.stringify(eggPool(both, T)) === '["fox","frog","cat"]');
+  const rolled = (pick) => openEgg(both, 'e', pick, T).eggs[0].species;
+  check('weights are per pet', TIER_WEIGHT.common === 6 && TIER_WEIGHT.rare === 3 && TIER_WEIGHT.legendary === 1);
+  check('rolls 0 and 5 are the fox', rolled(0) === 'fox' && rolled(5) === 'fox');
+  check('rolls 6 and 11 are the frog', rolled(6) === 'frog' && rolled(11) === 'frog');
+  check('rolls 12 and 14 are the cat', rolled(12) === 'cat' && rolled(14) === 'cat');
+  check('roll 15 comes round to the fox', rolled(15) === 'fox');
+  check('a negative or fractional roll still opens', rolled(-7.9) === 'frog');
+
+  // Eggs bought before rarity: more unopened eggs than new pets. They still open.
+  const old = { ...emptyGame(), baseline: 0, eggs: ['a', 'b', 'c'].map((id) => ({ id, species: null, progress: 0 })) };
+  let o = openEgg(old, 'a', 0, T); o = openEgg(o, 'b', 0, T); o = openEgg(o, 'c', 0, T);
+  check('an old egg past the pool opens into a pet you lack', JSON.stringify(o.eggs.map((e) => e.species)) === '["fox","frog","cat"]');
+  const full = { ...emptyGame(), baseline: 0, creatures: SPECIES_IDS.map((s, i) => adult(`c${i}`, s)), eggs: [{ id: 'z', species: null, progress: 0 }] };
+  check('and with nothing left, into any pet', SPECIES_IDS.includes(openEgg(full, 'z', 1, T).eggs[0].species));
+  check('repeats you already had count as found', eggBlock({ ...full, eggs: [] }, T)?.reason === 'all');
+
+  // Rarer pets take more meals; feeding stops at the tier's own end.
+  check('a grown pet is not fed', feed({ ...emptyGame(), baseline: 0, creatures: [adult('c', 'cat')] }, RICH, 'c', T) === null);
+  check('the album carries the tier', album({ ...emptyGame(), creatures: [adult('c', 'fox')] })[0].tier === 'common');
 }
 
 console.log(`\n${pass}/${pass + fail} passed`);

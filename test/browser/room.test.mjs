@@ -734,7 +734,7 @@ async function run() {
       art.every((a) => a.view === '0 0 24 24'), JSON.stringify(art.map((a) => a.view)));
 
     // Sorted most advanced first, so the first card is an adult and the last an egg.
-    const rects = await page.locator('.dt-collection .dt-creature-card .dt-pixel').evaluateAll(
+    const rects = await page.locator('.dt-collection .dt-creature-card > .dt-pixel').evaluateAll(
       (els) => els.map((e) => {
         const ys = [...e.querySelectorAll('rect')].map((r) => +r.getAttribute('y'));
         return { top: Math.min(...ys), bottom: Math.max(...ys) };

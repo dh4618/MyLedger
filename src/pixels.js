@@ -25,7 +25,10 @@
 //   - Every pixel solid or clear. The frog's eyes, the cat's muzzle and Inky's page are
 //     white paint, not holes, and only a real alpha channel says which is which.
 
-import { CREATURES } from './creatureArt.js';
+import { CREATURES, SPECIES_TIERS } from './creatureArt.js';
+
+// Each pet's rarity, as the art lists it: { species: 'common' | 'rare' | 'legendary' }.
+export { SPECIES_TIERS };
 
 export const PIXEL_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 
@@ -155,6 +158,23 @@ export const PIXEL_STAR_SMALL = {
     '..000..',
     '.00.00.',
     '.0...0.',
+  ],
+};
+
+// A pet's rarity, as one to three of these: one for Common, two for Rare, three for
+// Legendary. A four-pointed twinkle rather than the star, which already means "a task
+// done" everywhere it appears — a rarity drawn as stars would read as a price.
+export const PIXEL_SPARKLE = {
+  w: 7, h: 7,
+  palette: ['currentColor'],
+  rows: [
+    '...0...',
+    '...0...',
+    '..000..',
+    '0000000',
+    '..000..',
+    '...0...',
+    '...0...',
   ],
 };
 
