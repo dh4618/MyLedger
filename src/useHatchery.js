@@ -4,7 +4,7 @@ import { genId } from './ids';
 import { spriteFor, MYSTERY_EGG } from './pixels';
 import {
   emptyGame, normalizeGame, stars, buyEgg, buyItem, openEgg, selectPet, feed, migrate, iconFor, pinIcon, clearIcon,
-  totalCompleted, countedTicks, starsToday, settleDebt,
+  totalCompleted, countedTicks, settleDebt, startQuest, questDay, pendingRewards, claimReward,
 } from './game';
 
 // The picture you pinned, mirrored to this device.
@@ -29,9 +29,9 @@ const readBootIcon = () => {
 // The hatchery: the game blob, the rules in game.js applied to it, and the app's face.
 //
 // Stars are earned from the day log and never written back to it, which is why `days`
-// comes in from useTasks rather than living here: `total` is what the ticks have earned
-// under the daily limit (countedTicks), and `completed`, every tick there is, is only for
-// bringing a save from before feeding up to date.
+// comes in from useTasks rather than living here: the daily quest reads the day's ticks,
+// `total` is what ticks from before the quest earned (countedTicks), and `completed`, every
+// tick there is, is only for bringing a save from before feeding up to date.
 export default function useHatchery(store, { days, todayStr }) {
   const stored = useDurableValue(store, {
     key: 'game', backup: 'game', label: 'error.label.game', empty: emptyGame, read: normalizeGame,
@@ -46,29 +46,31 @@ export default function useHatchery(store, { days, todayStr }) {
   const completed = useMemo(() => totalCompleted(days), [days]);
   const game = useMemo(() => migrate(gameNorm, completed), [gameNorm, completed]);
   const total = useMemo(() => countedTicks(days, game, todayStr), [days, game, todayStr]);
-  const today = useMemo(() => starsToday(days, game, todayStr), [days, game, todayStr]);
+  const quest = useMemo(() => questDay(days, game, todayStr), [days, game, todayStr]);
+  const pending = useMemo(() => pendingRewards(days, game, todayStr), [days, game, todayStr]);
   // migrate returns the same object when there is nothing to do, so this writes once,
   // on the first load of an old save, and never again.
   useEffect(() => { if (game !== gameNorm) save(game); }, [game, gameNorm]);
 
-  // The baseline is written once, the first time the hatchery sees this account: until
-  // it exists there is nothing to earn above, which is how stars start at zero without
-  // a migration. Gated on loading so it is set from the real history, not from the
-  // empty log the app holds before the first read returns.
+  // The baseline and the quest's first day are written once, the first time the hatchery
+  // sees this account (or, for the quest, the first time it runs on a save from before
+  // it): until the baseline exists there is nothing to earn above, which is how stars
+  // start at zero without a migration. Gated on loading so it is set from the real
+  // history, not from the empty log the app holds before the first read returns.
   useEffect(() => {
     if (store.loading) return;
-    if (Number.isFinite(game.baseline)) return;
-    save({ ...game, baseline: total });
-  }, [store.loading, game, total]);
-
-  // Unticking a task whose star was already spent: the balance stays at zero and the star
-  // comes off tomorrow's limit instead. Watching the numbers rather than the untick catches
-  // it however it happened — a goal's page, another device, a restored backup.
-  useEffect(() => {
-    if (store.loading) return;
-    const next = settleDebt(game, total, todayStr);
+    const next = startQuest(game, days, todayStr);
     if (next) save(next);
-  }, [store.loading, game, total, todayStr]);
+  }, [store.loading, game, days, todayStr]);
+
+  // Unticking a task from before the quest whose star was already spent: the balance stays
+  // at zero and the shortfall is let off. Watching the numbers rather than the untick
+  // catches it however it happened — a goal's page, another device, a restored backup.
+  useEffect(() => {
+    if (store.loading) return;
+    const next = settleDebt(game, total);
+    if (next) save(next);
+  }, [store.loading, game, total]);
 
   // The app's face: the picture you pinned, or the generic egg. Nothing else sets it —
   // it used to follow whatever you were raising, which meant the icon changed under you
@@ -98,7 +100,10 @@ export default function useHatchery(store, { days, todayStr }) {
     game,
     total,
     balance: stars(game, total).balance,
-    today,
+    // Today's quest, and every reward reached and not yet collected, oldest first.
+    quest,
+    pending,
+    collect: (date, at) => apply(claimReward(game, days, todayStr, date, at)),
     faceSprite: face ? spriteFor(face.species, face.stage) : MYSTERY_EGG,
     bootSprite: bootIcon ? spriteFor(bootIcon.species, bootIcon.stage) : MYSTERY_EGG,
 

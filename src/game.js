@@ -65,6 +65,8 @@ export const tierOf = (species, tiers = SPECIES_TIERS) => {
 };
 const stageAtOf = (tier) => cumulative(TIER_STEPS[tier] || STAGE_STEPS);
 
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
 export const emptyGame = () => ({
   // The completed-task count when the hatchery first ran. Stars are earned above this
   // line, which is how "start from zero now" works with no migration and no backfill.
@@ -108,7 +110,7 @@ export function normalizeGame(raw) {
     if (g.debts && typeof g.debts === 'object' && !Array.isArray(g.debts)) {
       Object.keys(g.debts).forEach((d) => {
         const n = g.debts[d];
-        if (/^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isInteger(n) && n > 0) debts[d] = n;
+        if (DATE_KEY.test(d) && Number.isInteger(n) && n > 0) debts[d] = n;
       });
     }
     if (Object.keys(debts).length) g.debts = debts; else delete g.debts;
@@ -116,6 +118,22 @@ export function normalizeGame(raw) {
   if (g.forgiven !== undefined) {
     if (Number.isInteger(g.forgiven) && g.forgiven > 0) g.forgiven = Math.floor(g.forgiven);
     else delete g.forgiven;
+  }
+  // The daily quest: the day it began, and the rewards collected, by day. Both kept only
+  // once there is something in them, like the debts above.
+  if (g.questFrom !== undefined) {
+    if (!(typeof g.questFrom === 'string' && DATE_KEY.test(g.questFrom))) delete g.questFrom;
+  }
+  if (g.claims !== undefined) {
+    const claims = {};
+    if (g.claims && typeof g.claims === 'object' && !Array.isArray(g.claims)) {
+      Object.keys(g.claims).forEach((d) => {
+        const list = Array.isArray(g.claims[d]) ? g.claims[d] : [];
+        const ats = QUEST.map((m) => m.at).filter((at) => list.includes(at));
+        if (DATE_KEY.test(d) && ats.length) claims[d] = ats;
+      });
+    }
+    if (Object.keys(claims).length) g.claims = claims; else delete g.claims;
   }
   // `activeFrom` is deliberately not defaulted here. Growth used to accrue from the
   // task count while something sat in the slot, and that field was where the count
@@ -137,15 +155,24 @@ export function totalCompleted(days) {
 
 // ---- the daily limit ----
 //
-// A day can earn at most DAILY_STARS. A tick earns its star on the day it was ticked —
-// not the day its task is on — so catching up on last week, or ticking tomorrow's tasks
-// today, still earns no more than DAILY_STARS today. `days[date].tickedOn[taskId]` says
-// which day that was. A tick saved before that was recorded has no day, and counts as it
-// always did, with no limit: nobody's stars drop because the limit arrived.
+// ---- stars: the daily quest ----
 //
-// Unticking takes the star back. When there is no star to take — they have been spent —
-// the debt comes off a coming day's limit instead (settleDebt, below), so a tick, a spend
-// and an untick can't make a star out of nothing, and the balance never goes below zero.
+// Stars come from the daily quest. Ticking tasks reaches its milestones — QUEST: one task,
+// three, five — and each pays its stars once a day, when you collect it. A tick counts on
+// the day it was ticked, not the day its task is on, so catching up on last week, or ticking
+// tomorrow's tasks today, still counts toward today's quest and no more: a day pays at most
+// QUEST_MAX, however many tasks are ticked. `days[date].tickedOn[taskId]` says which day.
+//
+// A collected reward is kept. Unticking afterwards doesn't take it back, and ticking again
+// doesn't pay it twice: what was collected is written down per day (`claims`), and the stars
+// are worked out from that list, so two devices collecting the same reward still pay once.
+export const QUEST = [{ at: 1, stars: 1 }, { at: 3, stars: 2 }, { at: 5, stars: 2 }];
+export const QUEST_MAX = QUEST.reduce((n, m) => n + m.stars, 0);
+
+// Before the quest, every tick earned a star of its own, at most DAILY_STARS a day, with
+// unticks after spending owed back from coming days' limits (debts). Those stars are kept:
+// ticks from before `questFrom` — the day the quest began for this save — still count under
+// those rules, and nothing from that day on does, because the quest pays for those.
 export const DAILY_STARS = 5;
 
 // How many completed ticks were ticked on each day, and how many have no day.
@@ -171,11 +198,6 @@ const daysBetween = (from, to) => Math.round(
     - Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10))) / 86400000,
 );
 
-const nextDay = (ds) => {
-  const t = new Date(Date.UTC(+ds.slice(0, 4), +ds.slice(5, 7) - 1, +ds.slice(8, 10) + 1));
-  return t.toISOString().slice(0, 10);
-};
-
 // How many of `date`'s stars are taken back to pay a debt. A debt is dated the day it
 // starts being paid; whatever one day can't take — more than DAILY_STARS owed — carries
 // on to the days after, one limit at a time.
@@ -196,58 +218,101 @@ export function takenBack(game, date) {
 
 export const dailyLimit = (game, date) => DAILY_STARS - takenBack(game, date);
 
-// What the ticks have earned before the baseline: the ticks with no day, all of them, and
-// each day's up to its limit. A day still to come earns nothing yet — a clock that is
-// ahead on another device can't spend tomorrow's stars today.
+// What the ticks earned under the old rules, before the baseline: the ticks with no day, all
+// of them, and each day's up to its limit, for days before the quest began. A day still to
+// come earns nothing yet — a clock that is ahead on another device can't spend tomorrow's
+// stars today.
 export function countedTicks(days, game, today) {
   const { untimed, byDay } = tickCounts(days);
+  const from = normalizeGame(game).questFrom;
   let n = untimed;
   Object.keys(byDay).forEach((d) => {
-    if (d <= today) n += Math.min(byDay[d], dailyLimit(game, d));
+    if (d <= today && !(from && d >= from)) n += Math.min(byDay[d], dailyLimit(game, d));
   });
   return n;
 }
 
-// Where today stands: stars earned against today's limit, how many were ticked (more than
-// the limit earns nothing more), and what is taken back today and tomorrow.
-export function starsToday(days, game, today) {
-  const ticked = tickCounts(days).byDay[today] || 0;
-  const limit = dailyLimit(game, today);
-  const tomorrow = nextDay(today);
-  return {
-    earned: Math.min(ticked, limit),
-    ticked,
-    limit,
-    max: DAILY_STARS,
-    takenBack: takenBack(game, today),
-    tomorrowLimit: dailyLimit(game, tomorrow),
-  };
+// One day's quest: how many tasks were ticked that day, and each milestone — reached, and
+// collected. `collected` is the stars that day has paid.
+export function questDay(days, game, date) {
+  const g = normalizeGame(game);
+  const ticked = tickCounts(days).byDay[date] || 0;
+  const claimed = (g.claims && g.claims[date]) || [];
+  const milestones = QUEST.map((m) => ({ ...m, reached: ticked >= m.at, claimed: claimed.includes(m.at) }));
+  const collected = milestones.filter((m) => m.claimed).reduce((n, m) => n + m.stars, 0);
+  return { date, ticked, milestones, collected, max: QUEST_MAX };
+}
+
+// Rewards reached and not yet collected, oldest first: today's, and any left on an earlier
+// day since the quest began — ticked on another device, or the app closed before Collect.
+// None before the quest has begun, and none for a day still to come.
+export function pendingRewards(days, game, today) {
+  const g = normalizeGame(game);
+  if (!g.questFrom) return [];
+  const { byDay } = tickCounts(days);
+  const out = [];
+  Object.keys(byDay).sort().forEach((d) => {
+    if (d < g.questFrom || d > today) return;
+    questDay(days, g, d).milestones.forEach((m) => {
+      if (m.reached && !m.claimed) out.push({ date: d, at: m.at, stars: m.stars });
+    });
+  });
+  return out;
+}
+
+// Collect one reward: null unless it is waiting (pendingRewards).
+export function claimReward(game, days, today, date, at) {
+  const g = normalizeGame(game);
+  if (!pendingRewards(days, g, today).some((r) => r.date === date && r.at === at)) return null;
+  const had = (g.claims && g.claims[date]) || [];
+  const claims = { ...(g.claims || {}), [date]: QUEST.map((m) => m.at).filter((x) => x === at || had.includes(x)) };
+  const sorted = {};
+  Object.keys(claims).sort().forEach((d) => { sorted[d] = claims[d]; });
+  return { ...g, claims: sorted };
+}
+
+// Every star the quest has paid.
+export function questStars(game) {
+  const claims = normalizeGame(game).claims || {};
+  return Object.keys(claims).reduce((n, d) => n + QUEST.filter((m) => claims[d].includes(m.at)).reduce((a, m) => a + m.stars, 0), 0);
 }
 
 // Derived, never banked: anything recomputable from `days` is not state. `total` is what
-// the ticks have earned (countedTicks). `forgiven` is what was let off when an untick had
-// no star to take back — and is paid for by the limit on a coming day (settleDebt).
+// the ticks earned under the old rules (countedTicks), above the baseline; the quest's
+// collected rewards are added to it. `forgiven` is what was let off when an untick had no
+// star to take back (settleDebt).
 export function stars(game, total) {
   const g = normalizeGame(game);
   const baseline = Number.isFinite(g.baseline) ? g.baseline : total;
-  const earned = Math.max(0, total - baseline);
+  const earned = Math.max(0, total - baseline) + questStars(g);
   const forgiven = g.forgiven || 0;
   return { earned, spent: g.spent, balance: Math.max(0, earned - g.spent + forgiven) };
 }
 
-// When the ticks have earned less than was spent — a task unticked after its star was
-// spent — the balance stays at zero and the shortfall comes off tomorrow's limit instead,
-// carrying on past tomorrow if it is more than a day's worth. Null when nothing is owed,
-// and before the hatchery has started.
-export function settleDebt(game, total, today) {
+// Unticking a task from before the quest, after its star was spent, leaves the ticks having
+// earned less than was spent. The balance stays at zero and the shortfall is let off. (It
+// used to come off coming days' limits as a debt; the quest has no limit to take it from,
+// and its own rewards are never taken back, so this is the only shortfall there can be.)
+// Null when nothing is owed, and before the hatchery has started.
+export function settleDebt(game, total) {
   const g = normalizeGame(game);
   if (!Number.isFinite(g.baseline)) return null;
-  const owed = g.spent - (g.forgiven || 0) - Math.max(0, total - g.baseline);
+  const owed = g.spent - (g.forgiven || 0) - stars(g, total).earned;
   if (owed <= 0) return null;
-  const tomorrow = nextDay(today);
-  const debts = { ...(g.debts || {}) };
-  debts[tomorrow] = (debts[tomorrow] || 0) + owed;
-  return { ...g, forgiven: (g.forgiven || 0) + owed, debts };
+  return { ...g, forgiven: (g.forgiven || 0) + owed };
+}
+
+// Starting the hatchery and the quest. A new save gets both at once: the quest from today,
+// and the baseline at what the old rules count with it, so stars start at zero. A save from
+// before the quest gets `questFrom` alone — today's ticks then count toward today's quest
+// rather than as stars of their own, and are paid again by collecting it. Null when there
+// is nothing to start.
+export function startQuest(game, days, today) {
+  const g = normalizeGame(game);
+  if (g.questFrom && Number.isFinite(g.baseline)) return null;
+  const next = { ...g, questFrom: g.questFrom || today };
+  if (!Number.isFinite(next.baseline)) next.baseline = countedTicks(days, next, today);
+  return next;
 }
 
 // Stages are by tier: a Rare pet takes more meals to reach each one.

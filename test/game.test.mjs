@@ -4,7 +4,8 @@ import {
   progressOf, activeEntry, EGG_PRICE, FEED_COST, STAGE_AT, STAGE_STEPS,
   album, hasPicture, pinIcon, clearIcon, isPinned, iconFor, residents, knownSpecies,
   MAX_EGGS, eggsLeft, isOwned, roomOf, buyItem, equip,
-  DAILY_STARS, tickCounts, takenBack, dailyLimit, countedTicks, starsToday, settleDebt,
+  DAILY_STARS, tickCounts, takenBack, dailyLimit, countedTicks, settleDebt,
+  QUEST, QUEST_MAX, questDay, pendingRewards, claimReward, questStars, startQuest,
   TIERS, TIER_WEIGHT, TIER_STEPS, RARE_AFTER_ADULTS, tierOf, unlocks, eggPool, eggsWaiting, eggBlock,
 } from '../src/game.js';
 import { withTick, withoutTask } from '../src/tasks.js';
@@ -722,7 +723,11 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
     ROOM.lanes.back < defaultIn('carpet').seat.y && ROOM.lanes.front > defaultIn('carpet').seat.y);
 }
 
-// ---- the daily limit ----
+// ---- stars before the quest: the daily limit ----
+//
+// A save from before the daily quest — no `questFrom` — counted a star per tick, at most
+// DAILY_STARS a day. Those stars are kept: these hold the old rules to what they were, for
+// the days they still decide.
 {
   const T = '2026-12-01';
   // A day log where `n` tasks were ticked on `on`, all of them on the task day `ds`.
@@ -733,31 +738,22 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
   };
   const g0 = { ...emptyGame(), baseline: 0 };
 
-  check('a day can earn five', DAILY_STARS === 5);
+  check('a day could earn five', DAILY_STARS === 5);
   {
     const days = ticked(T, 3, T);
     check('a tick remembers the day it was made', days[T].tickedOn[`${T}-0`] === T);
     check('ticks under the limit all count', countedTicks(days, g0, T) === 3);
-    check('and show as today\'s', starsToday(days, g0, T).earned === 3 && starsToday(days, g0, T).limit === 5);
+    check('a day earned no more than its limit', countedTicks(ticked(T, 8, T), g0, T) === 5);
   }
   {
-    const days = ticked(T, 8, T);
-    check('a day earns no more than its limit', countedTicks(days, g0, T) === 5, String(countedTicks(days, g0, T)));
-    const today = starsToday(days, g0, T);
-    check('today knows it ticked eight and earned five', today.ticked === 8 && today.earned === 5);
-  }
-  {
-    // Ticking last week's tasks today: the star is today's, whatever day the task is on.
     const days = { ...ticked('2026-11-24', 4, T), ...ticked('2026-11-25', 4, T) };
-    check('catching up on old days still earns at most a day\'s limit', countedTicks(days, g0, T) === 5);
+    check('catching up on old days earned at most a day\'s limit', countedTicks(days, g0, T) === 5);
     const spread = { ...ticked('2026-11-24', 4, '2026-11-24'), ...ticked('2026-11-25', 4, '2026-11-25') };
-    check('ticked on the days themselves, each day earns its own', countedTicks(spread, g0, T) === 8);
+    check('ticked on the days themselves, each day earned its own', countedTicks(spread, g0, T) === 8);
   }
   {
-    // Ticked before the limit arrived: no tick day, no limit.
     const old = { [T]: { completed: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`t${i}`, true])) } };
     check('ticks saved before the limit keep every star', countedTicks(old, g0, T) === 9);
-    check('and are no part of today', starsToday(old, g0, T).ticked === 0);
     check('the old count and the new agree on an old log', countedTicks(old, g0, T) === totalCompleted(old));
   }
   {
@@ -774,60 +770,29 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
     const tc = tickCounts({ [T]: { completed: { a: true, b: false }, tickedOn: { a: T, b: T } } });
     check('an unticked task\'s stale day counts for nothing', tc.byDay[T] === 1 && tc.untimed === 0);
   }
-
-  // Debts: a task unticked after its star was spent.
   {
-    // Earn 3 today, spend 3, untick one: no star left to take back.
-    const days = ticked(T, 3, T);
-    const spentAll = { ...g0, spent: 3 };
-    check('spent everything: the balance is zero', stars(spentAll, countedTicks(days, spentAll, T)).balance === 0);
-    check('nothing owed, nothing settled', settleDebt(spentAll, countedTicks(days, spentAll, T), T) === null);
-    const after = { [T]: withTick(days[T], `${T}-0`, false, T) };
-    const total = countedTicks(after, spentAll, T);
-    const settled = settleDebt(spentAll, total, T);
-    check('unticking with no stars owes one, from tomorrow', settled && settled.debts['2026-12-02'] === 1, JSON.stringify(settled));
-    check('the balance stays at zero, not below', stars(settled, total).balance === 0 && settled.forgiven === 1);
-    check('and settling again owes nothing more', settleDebt(settled, total, T) === null);
-    check('today\'s limit is untouched', dailyLimit(settled, T) === 5);
-    check('tomorrow\'s limit is one less', dailyLimit(settled, '2026-12-02') === 4);
-    check('the day after is whole again', dailyLimit(settled, '2026-12-03') === 5);
-    check('today says what tomorrow holds', starsToday(after, settled, T).tomorrowLimit === 4);
-    // The next star earned shows: the debt is tomorrow's limit, not the next tick.
-    const again = { [T]: withTick(after[T], `${T}-0`, true, T) };
-    check('the next tick earns a star you can see', stars(settled, countedTicks(again, settled, T)).balance === 1);
-    // Tomorrow: ticking six earns four.
-    const tomorrow = { ...again, ...ticked('2026-12-02', 6, '2026-12-02') };
-    const today2 = starsToday(tomorrow, settled, '2026-12-02');
-    check('tomorrow earns at most four', today2.earned === 4 && today2.limit === 4 && today2.takenBack === 1);
-  }
-  {
-    // A balance to spare: unticking takes the star back, and nothing is owed.
-    const days = ticked(T, 3, T);
-    const g = { ...g0, spent: 1 };
-    const after = { [T]: withTick(days[T], `${T}-0`, false, T) };
-    check('with stars left, unticking just takes one back', stars(g, countedTicks(after, g, T)).balance === 1
-      && settleDebt(g, countedTicks(after, g, T), T) === null);
-  }
-  {
-    // Unticking past the limit takes nothing: today still earned its five.
-    const days = ticked(T, 7, T);
-    const g = { ...g0, spent: 5 };
-    const after = { [T]: withTick(days[T], `${T}-0`, false, T) };
-    check('unticking one of seven still leaves five earned', countedTicks(after, g, T) === 5
-      && settleDebt(g, countedTicks(after, g, T), T) === null);
-  }
-  {
-    // More than a day's worth owed carries on to the days after.
+    // Debts written under the old rules still take from the days they were owed on.
     const g = { ...g0, debts: { '2026-12-02': 7 }, forgiven: 7 };
     check('a debt of seven takes all of the first day', dailyLimit(g, '2026-12-02') === 0 && takenBack(g, '2026-12-02') === 5);
     check('and two of the next', dailyLimit(g, '2026-12-03') === 3);
     check('and none after that', dailyLimit(g, '2026-12-04') === 5);
-    check('nothing before the debt', dailyLimit(g, T) === 5);
-    const two = { ...g, debts: { '2026-12-02': 7, '2026-12-03': 1 } };
-    check('a second debt adds to what is still owed', dailyLimit(two, '2026-12-03') === 2 && dailyLimit(two, '2026-12-04') === 5);
     const gap = { ...g, debts: { '2026-12-02': 12, '2026-12-10': 1 } };
     check('a long debt runs out before a later one', dailyLimit(gap, '2026-12-04') === 3 && dailyLimit(gap, '2026-12-05') === 5
       && dailyLimit(gap, '2026-12-10') === 4);
+  }
+  {
+    // Unticking an old task after its star was spent: let off, and nothing owed forward.
+    const days = ticked(T, 3, T);
+    const spentAll = { ...g0, spent: 3 };
+    check('nothing owed, nothing settled', settleDebt(spentAll, countedTicks(days, spentAll, T)) === null);
+    const after = { [T]: withTick(days[T], `${T}-0`, false, T) };
+    const total = countedTicks(after, spentAll, T);
+    const settled = settleDebt(spentAll, total);
+    check('the shortfall is let off', settled && settled.forgiven === 1 && !settled.debts, JSON.stringify(settled));
+    check('the balance stays at zero, not below', stars(settled, total).balance === 0);
+    check('and settling again owes nothing more', settleDebt(settled, total) === null);
+    check('with stars to spare, unticking just takes one back',
+      stars({ ...g0, spent: 1 }, total).balance === 1 && settleDebt({ ...g0, spent: 1 }, total) === null);
   }
   {
     check('a save that never owed reads and writes as before',
@@ -835,7 +800,109 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
     const odd = normalizeGame({ debts: { '2026-12-02': 2, nonsense: 3, '2026-12-03': -1, '2026-12-04': 1.5 }, forgiven: 'x' });
     check('debts are read forgivingly', JSON.stringify(odd.debts) === '{"2026-12-02":2}' && odd.forgiven === undefined);
     check('an empty debts object is dropped', !('debts' in normalizeGame({ debts: {} })));
-    check('before the hatchery starts, nothing is settled', settleDebt({ ...emptyGame(), spent: 2 }, 0, T) === null);
+    check('before the hatchery starts, nothing is settled', settleDebt({ ...emptyGame(), spent: 2 }, 0) === null);
+  }
+}
+
+// ---- the daily quest ----
+{
+  const T = '2026-12-01';
+  const ticked = (ds, n, on, from = 0) => {
+    let day = { oneOff: [], completed: {}, removedRecurring: [] };
+    for (let i = from; i < from + n; i += 1) day = withTick(day, `${ds}-${i}`, true, on);
+    return { [ds]: day };
+  };
+  const total = (days, g, today = T) => countedTicks(days, g, today);
+
+  check('milestones at one, three and five tasks', JSON.stringify(QUEST.map((m) => m.at)) === '[1,3,5]');
+  check('paying one, two and two', JSON.stringify(QUEST.map((m) => m.stars)) === '[1,2,2]' && QUEST_MAX === 5);
+
+  // A new account: the quest and the baseline start together, and stars start at zero.
+  {
+    const history = ticked('2026-11-20', 4, '2026-11-20');
+    const g = startQuest(emptyGame(), history, T);
+    check('a new save starts the quest today', g.questFrom === T);
+    check('and its baseline at the history it has', g.baseline === 4 && stars(g, total(history, g)).balance === 0);
+    check('started once', startQuest(g, history, T) === null);
+  }
+
+  // Ticking reaches milestones; each is collected once.
+  let g = startQuest(emptyGame(), {}, T);
+  {
+    const none = questDay({}, g, T);
+    check('nothing ticked: nothing reached', none.ticked === 0 && none.milestones.every((m) => !m.reached) && none.collected === 0);
+    check('and nothing waiting', pendingRewards({}, g, T).length === 0);
+
+    let days = ticked(T, 1, T);
+    check('a tick earns no star of its own', stars(g, total(days, g)).balance === 0);
+    check('it reaches the first milestone', JSON.stringify(pendingRewards(days, g, T)) === JSON.stringify([{ date: T, at: 1, stars: 1 }]));
+    check('which can\'t be collected before it is reached', claimReward(g, days, T, T, 3) === null);
+    g = claimReward(g, days, T, T, 1);
+    check('collecting it pays a star', stars(g, total(days, g)).balance === 1 && JSON.stringify(g.claims) === `{"${T}":[1]}`);
+    check('and it is not waiting any more', pendingRewards(days, g, T).length === 0);
+    check('nor can it be collected twice', claimReward(g, days, T, T, 1) === null);
+
+    days = ticked(T, 5, T);
+    check('five ticks: three and five are waiting', JSON.stringify(pendingRewards(days, g, T).map((r) => r.at)) === '[3,5]');
+    g = claimReward(claimReward(g, days, T, T, 5), days, T, T, 3);
+    check('collected in any order, kept in milestone order', JSON.stringify(g.claims[T]) === '[1,3,5]');
+    check('a full day pays five', stars(g, total(days, g)).balance === 5 && questDay(days, g, T).collected === 5);
+
+    days = ticked(T, 9, T);
+    check('ticking more pays nothing more', pendingRewards(days, g, T).length === 0 && questStars(g) === 5);
+
+    // Collected stars stay when tasks are unticked, and ticking again doesn't pay twice.
+    const fewer = ticked(T, 2, T);
+    check('unticking keeps what was collected', stars(g, total(fewer, g)).balance === 5);
+    check('and owes nothing', settleDebt({ ...g, spent: 5 }, total(fewer, g)) === null);
+    check('ticking back up pays nothing again', pendingRewards(ticked(T, 5, T), g, T).length === 0);
+  }
+
+  // A tick counts on the day it was made, whatever day its task is on.
+  {
+    const g1 = startQuest(emptyGame(), {}, T);
+    const catchUp = { ...ticked('2026-11-24', 2, T), ...ticked('2026-11-25', 2, T) };
+    check('catching up on old days counts toward today', questDay(catchUp, g1, T).ticked === 4);
+    check('ticking ahead counts toward today', questDay(ticked('2026-12-05', 3, T), g1, T).ticked === 3);
+    check('a day still to come pays nothing yet', pendingRewards(ticked(T, 3, '2026-12-02'), g1, T).length === 0);
+  }
+
+  // A reward left uncollected on an earlier day is still waiting, oldest first.
+  {
+    const g1 = startQuest(emptyGame(), {}, T);
+    const days = { ...ticked(T, 1, T), ...ticked('2026-12-02', 3, '2026-12-02') };
+    const waiting = pendingRewards(days, g1, '2026-12-02');
+    check('an earlier day\'s reward waits, before today\'s', JSON.stringify(waiting.map((r) => `${r.date}:${r.at}`))
+      === JSON.stringify([`${T}:1`, '2026-12-02:1', '2026-12-02:3']));
+    check('and can be collected', !!claimReward(g1, days, '2026-12-02', T, 1));
+  }
+
+  // A save from before the quest keeps its stars; from the day the quest starts, ticks count
+  // toward the quest instead.
+  {
+    const history = ticked('2026-11-30', 4, '2026-11-30');
+    const todays = ticked(T, 3, T);
+    const days = { ...history, ...todays };
+    const old = { ...emptyGame(), baseline: 0, spent: 1 };
+    check('before: seven stars, one spent', stars(old, total(days, old)).balance === 6);
+    const started = startQuest(old, days, T);
+    check('the quest starts today, the baseline kept', started.questFrom === T && started.baseline === 0);
+    check('today\'s ticks move to the quest', stars(started, total(days, started)).balance === 3);
+    check('and are paid again by collecting it', JSON.stringify(pendingRewards(days, started, T).map((r) => r.stars)) === '[1,2]');
+    let c = claimReward(started, days, T, T, 1);
+    c = claimReward(c, days, T, T, 3);
+    check('so nothing is lost', stars(c, total(days, c)).balance === 6);
+    check('and nothing before the quest is a reward', pendingRewards(days, started, T).every((r) => r.date >= T));
+  }
+
+  // Reading a save.
+  {
+    const odd = normalizeGame({ questFrom: 'soon', claims: { [T]: [5, 1, 1, 2, 'x'], nonsense: [1], '2026-12-02': [] } });
+    check('a quest start that is not a date is dropped', !('questFrom' in odd));
+    check('claims are read forgivingly', JSON.stringify(odd.claims) === `{"${T}":[1,5]}`);
+    check('an empty claims object is dropped', !('claims' in normalizeGame({ claims: {} })));
+    check('a save from before the quest reads as before',
+      JSON.stringify(normalizeGame({ ...emptyGame(), baseline: 3 })) === JSON.stringify({ ...emptyGame(), baseline: 3 }));
   }
 }
 

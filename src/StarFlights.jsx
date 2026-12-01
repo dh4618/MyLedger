@@ -3,8 +3,8 @@ import Pixel from './Pixel';
 import { genId } from './ids';
 import { PIXEL_STAR, PIXEL_PLUS_ONE } from './pixels';
 
-// Ticking a task earns a star, and a star flies from the checkbox to the counter so you
-// can see where it went. Each flight is a transient entry here, cleared when its
+// Collecting a quest reward earns stars, and each flies from the Collect button to the
+// counter so you can see where it went. Each flight is a transient entry here, cleared when its
 // animation ends — nothing about it is stored, and it never touches the task log.
 //
 // `counterRef` goes on the counter, which is where every star is aimed.
@@ -14,7 +14,9 @@ export function useStarFlights() {
   // A brief squeeze as each star lands, so the number doesn't silently tick over.
   const [landed, setLanded] = useState(0);
 
-  const launch = (fromRect) => {
+  // `delay` (ms) staggers several stars thrown at once: all are in the list from the start,
+  // so the counter holds every one of them back until it lands.
+  const launch = (fromRect, delay = 0) => {
     const target = counterRef.current;
     if (!fromRect || !target) return;
     // Honour the same preference the rest of the app does: the count still updates, it
@@ -43,6 +45,7 @@ export function useStarFlights() {
       // the game instead of part of it. Set here rather than in the stylesheet because
       // it follows from the distance.
       steps: Math.min(26, Math.max(9, Math.round(span / 14))),
+      delay,
     }]);
   };
 
@@ -78,6 +81,7 @@ export default function StarFlights({ flights, onLand }) {
         '--dx': `${f.dx}px`,
         '--dy': `${f.dy}px`,
         '--lift': `${f.lift}px`,
+        '--delay': `${f.delay || 0}ms`,
         animationTimingFunction: `steps(${f.steps}, end)`,
       }}
       /* Animation events bubble, and the arc and the sprite have their own. Only the

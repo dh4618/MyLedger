@@ -7,6 +7,7 @@ import useGoals from './useGoals';
 import useTasks from './useTasks';
 import useHatchery from './useHatchery';
 import StarFlights, { useStarFlights } from './StarFlights';
+import { QuestRing, QuestSheet, RewardPopup } from './Quest';
 import Pixel from './Pixel';
 import DayPage from './DayPage';
 import HatcheryPanel from './HatcheryPanel';
@@ -41,6 +42,7 @@ export default function Ledger() {
   const [goalFilter, setGoalFilter] = useState(null);
   const [showCalendar, setShowCalendar] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showQuest, setShowQuest] = useState(false);
   const [taskDraft, setTaskDraft] = useState(null);
   const [backupSheet, setBackupSheet] = useState(null); // 'export' | 'import'
   // { message, confirmLabel?, onConfirm } — the hooks ask through this.
@@ -64,15 +66,19 @@ export default function Ledger() {
   const openAddTask = (opts = {}) => setTaskDraft(newTask({ ...opts, dateStr: opts.dateStr || selectedDateStr, todayStr }));
   const openEditTask = (task, opts = {}) => setTaskDraft(editTask(task, { ...opts, dateStr: opts.dateStr || selectedDateStr }));
 
-  // Only a completion that earns a star flies. Unticking is a correction, and animating
-  // an undo would celebrate the wrong thing — the counter just drops; and once today's
-  // limit is reached a tick earns nothing, so nothing flies to the counter.
-  const tickFromDay = (dateStr, taskId, fromRect) => {
-    const wasComplete = tasks.isDone(dateStr, taskId);
-    const earns = !wasComplete && hatchery.today.ticked < hatchery.today.limit;
-    tasks.toggleComplete(dateStr, taskId);
-    if (earns) stars.launch(fromRect);
+  // A tick earns no star of its own: it moves the daily quest on, and a milestone it
+  // reaches pops up a reward to collect (below), wherever the tick came from.
+  const tickFromDay = (dateStr, taskId) => tasks.toggleComplete(dateStr, taskId);
+
+  // Collecting throws the reward's stars from the button to the counter, one after another,
+  // and writes the claim at once: the counter holds the stars in the air back, so the number
+  // still goes up as each lands.
+  const collect = (date, at, n, fromRect) => {
+    for (let i = 0; i < n; i += 1) stars.launch(fromRect, i * 140);
+    hatchery.collect(date, at);
   };
+  // The oldest reward waiting, if any. It covers everything until it is collected.
+  const reward = hatchery.pending[0] || null;
 
   // The only way out, now that a device stays signed in indefinitely. Every batched write
   // goes out first, while the session can still make it: this used to flush only the
@@ -133,17 +139,21 @@ export default function Ledger() {
           </div>
           <div className="dt-topbar-actions">
             {/* In the header rather than on a page, so it is there on every tab and a
-                flying star always has somewhere to land. Tapping it goes to the store,
-                which is the only thing stars are for. */}
+                flying star always has somewhere to land. The ring round the star is the
+                daily quest — how many tasks are ticked today, a segment each — and tapping
+                it opens the quest, which is where stars come from. */}
             <button
               ref={stars.counterRef}
               className={`dt-star-count ${stars.landed ? 'landed' : ''}`}
-              title={t('tab.store')}
-              onClick={() => setTab('store')}
+              title={t('quest.title')}
+              aria-label={`${t('quest.title')}: ${t(hatchery.quest.ticked === 1 ? 'quest.tickedOne' : 'quest.ticked', { n: hatchery.quest.ticked })}`}
+              onClick={() => setShowQuest(true)}
             >
               {/* The same drawn star that flies here, so the thing that arrives and the
                   thing it lands in are made of the same pixels. */}
-              <Pixel sprite={PIXEL_STAR_SMALL} size={14} />
+              <QuestRing quest={hatchery.quest}>
+                <Pixel sprite={PIXEL_STAR_SMALL} size={14} />
+              </QuestRing>
               {/* Holds back the stars still in the air, so the number goes up as each one
                   lands rather than jumping before it arrives — the flight is the
                   delivery, not a decoration over an increment that already happened. It
@@ -171,7 +181,6 @@ export default function Ledger() {
             tasks={tasks}
             goals={goals}
             faceSprite={hatchery.faceSprite}
-            starsToday={hatchery.today}
             onTick={tickFromDay}
             onAddTask={openAddTask}
             onEditTask={openEditTask}
@@ -215,6 +224,11 @@ export default function Ledger() {
             streak={tasks.streak}
           />
         )}
+
+        {showQuest && (
+          <QuestSheet quest={hatchery.quest} onClose={() => setShowQuest(false)} onCollect={collect} />
+        )}
+        {reward && <RewardPopup reward={reward} today={todayStr} onCollect={collect} />}
 
         <StarFlights flights={stars.flights} onLand={stars.land} />
 
