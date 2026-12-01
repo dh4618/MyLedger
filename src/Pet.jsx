@@ -2,7 +2,7 @@ import React from 'react';
 import Pixel from './Pixel';
 import { hasAltFrame, headAnchor } from './pixels';
 import { seedAt } from './seeds';
-import heartArt from './assets/heart.png';
+import { PICTURES } from './artPictures';
 
 // A creature, drawn and alive: three frames stacked, blinking on its own rhythm,
 // bobbing on the spot, and — when you pet it — pleased about it, with a heart.
@@ -77,7 +77,7 @@ export default function Pet({ sprite, size, label, seed, isEgg, happy, pets = 0 
         <img
           key={pets}
           className="dt-pet-heart"
-          src={heartArt}
+          src={PICTURES.heart}
           alt=""
           style={{
             left: acrossPc(head.x - (HEART.w - 1) / 2),

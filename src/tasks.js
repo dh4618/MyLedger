@@ -95,3 +95,27 @@ export function taskLog({ days, recurring, todayStr }) {
 
   return { dayOf, doneOn, homeDay, tasksOn, stepsComplete, history };
 }
+
+// A day with a task ticked or unticked. A tick remembers the day it was made on —
+// `tickedOn[taskId]`, today's key — which is the day its star counts toward under the
+// daily limit (game.js). Unticking forgets it, and a day that ticked nothing new carries
+// no `tickedOn` at all, so a day saved before this existed is saved as it was.
+export function withTick(day, taskId, done, todayStr) {
+  const completed = { ...(day.completed || {}), [taskId]: done };
+  const tickedOn = { ...(day.tickedOn || {}) };
+  if (done) tickedOn[taskId] = todayStr; else delete tickedOn[taskId];
+  const next = { ...day, completed };
+  if (Object.keys(tickedOn).length) next.tickedOn = tickedOn; else delete next.tickedOn;
+  return next;
+}
+
+// A day with no trace of a task: deleting one takes its tick, and the tick's day, with it.
+export function withoutTask(day, taskId) {
+  const completed = { ...(day.completed || {}) };
+  delete completed[taskId];
+  const tickedOn = { ...(day.tickedOn || {}) };
+  delete tickedOn[taskId];
+  const next = { ...day, completed };
+  if (Object.keys(tickedOn).length) next.tickedOn = tickedOn; else delete next.tickedOn;
+  return next;
+}

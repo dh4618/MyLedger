@@ -58,7 +58,7 @@ const layout = (page) => page.locator('.dt-room').evaluate((room) => {
   };
   const style = getComputedStyle(room);
   // Pieces are named by their art rather than found by position in the DOM, and the
-  // name is the catalogue's own (`nestBack`, `carpet`), read from the markup. It used to
+  // name is the catalogue's own (`nest_back`, `carpet`), read from the markup. It used to
   // be dug out of the picture's file name, which only exists on the dev server: a
   // build inlines every one of these as a data URI with no name in it at all.
   const pieces = [...room.querySelectorAll('.dt-room-piece')].map((el) => ({
@@ -106,7 +106,7 @@ async function run() {
     const at = (name) => L.pieces.find((p) => p.art === name);
     const ITEM = (id) => itemById(id);
     const drawn = [
-      ['nestBack', ITEM('nest-woven'), ITEM('nest-woven').pieces[0]],
+      ['nest_back', ITEM('nest-woven'), ITEM('nest-woven').pieces[0]],
       ['carpet', ITEM('carpet-round'), ITEM('carpet-round').pieces[0]],
     ];
     drawn.forEach(([name, item, spec]) => {
@@ -132,10 +132,10 @@ async function run() {
 
     // The one on show here is an egg, so it is in the nest, the nest's front rim is
     // drawn over it, and nothing is on the carpet.
-    check('an egg on show puts the front rim up', !!at('nestFront'), JSON.stringify(L.pieces.map((p) => p.art)));
+    check('an egg on show puts the front rim up', !!at('nest_front'), JSON.stringify(L.pieces.map((p) => p.art)));
     check('and leaves the carpet empty, so no shadow', !at('shadow'), JSON.stringify(L.pieces.map((p) => p.art)));
     const egg = L.pets.find((p) => p.shown);
-    const nest = at('nestBack');
+    const nest = at('nest_back');
     check('the egg is centred on the nest', Math.abs(egg.cx - nest.cx) < 2, JSON.stringify([egg.cx, nest.cx]));
     check('and sits inside it, not on top of it', egg.bottom > nest.top && egg.bottom < nest.bottom + 2,
       JSON.stringify([egg, nest]));
@@ -145,12 +145,12 @@ async function run() {
       egg: Number(getComputedStyle(r.querySelector('.dt-resident.active')).zIndex),
       others: [...r.querySelectorAll('.dt-resident:not(.active)')].map((e) => Number(getComputedStyle(e).zIndex)),
     }));
-    check('the rim is drawn over the egg', at('nestFront').z > order.egg,
-      JSON.stringify([at('nestFront').z, order.egg]));
+    check('the rim is drawn over the egg', at('nest_front').z > order.egg,
+      JSON.stringify([at('nest_front').z, order.egg]));
     check('but not over anyone standing in front of the nest',
-      order.others.every((z) => z > at('nestFront').z), JSON.stringify(order));
-    check('and the back of the nest is behind the egg', at('nestBack').z < order.egg,
-      JSON.stringify([at('nestBack').z, order.egg]));
+      order.others.every((z) => z > at('nest_front').z), JSON.stringify(order));
+    check('and the back of the nest is behind the egg', at('nest_back').z < order.egg,
+      JSON.stringify([at('nest_back').z, order.egg]));
 
     check('no errors', errors.length === 0, errors.join(' | '));
     await browser.close();
@@ -203,11 +203,11 @@ async function run() {
     check('and a shadow under it', !!shadow && Math.abs(shadow.cx - carpet.cx) < 2, JSON.stringify(shadow));
     // The egg in this save is not the one on show, and it is in the nest all the
     // same: an egg's place is the nest, not a reward for being selected.
-    const nest = L.pieces.find((p) => p.art === 'nestBack');
+    const nest = L.pieces.find((p) => p.art === 'nest_back');
     const egg = L.pets.find((p) => /Egg/.test(p.title));
     check('the egg is in the nest even though a creature is on show',
       !!egg && Math.abs(egg.cx - nest.cx) < 3, JSON.stringify([egg && egg.cx, nest.cx]));
-    check('so the front rim is up', !!L.pieces.find((p) => p.art === 'nestFront'),
+    check('so the front rim is up', !!L.pieces.find((p) => p.art === 'nest_front'),
       JSON.stringify(L.pieces.map((p) => p.art)));
     check('the one on show does not wander off its carpet', !pet.walks, JSON.stringify(pet));
     check('no errors', errors.length === 0, errors.join(' | '));
@@ -318,8 +318,8 @@ async function run() {
       });
       await openPet(page);
       const L = await layout(page);
-      const nest = L.pieces.find((p) => p.art === 'nestBack');
-      const rim = L.pieces.find((p) => p.art === 'nestFront');
+      const nest = L.pieces.find((p) => p.art === 'nest_back');
+      const rim = L.pieces.find((p) => p.art === 'nest_front');
       const eggs = L.pets;
 
       check(`${n}: all ${n} eggs are in the room`, eggs.length === n, String(eggs.length));
@@ -477,7 +477,7 @@ async function run() {
       }, f));
     }
     check('the frog and the fox never overlap', touching.every((x) => !x), JSON.stringify(touching));
-    const nest = await page.locator('.dt-room-piece[data-art="nestBack"]').evaluate((el) => el.getBoundingClientRect().right);
+    const nest = await page.locator('.dt-room-piece[data-art="nest_back"]').evaluate((el) => el.getBoundingClientRect().right);
     const frog = await page.locator('.dt-resident[data-pet="frog"] .dt-resident-hit').evaluate((el) => el.getBoundingClientRect().left);
     check('and the frog stands near the nest, at the near end of the play area', frog - nest < 8 * 3, `${frog - nest}px from the nest`);
     check('no errors', errors.length === 0, errors.join(' | '));

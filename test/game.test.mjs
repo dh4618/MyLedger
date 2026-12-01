@@ -4,7 +4,9 @@ import {
   progressOf, activeEntry, EGG_PRICE, FEED_COST, STAGE_AT, STAGE_STEPS,
   album, hasPicture, pinIcon, clearIcon, isPinned, iconFor, residents, knownSpecies,
   MAX_EGGS, eggsLeft, isOwned, roomOf, buyItem, equip,
+  DAILY_STARS, tickCounts, takenBack, dailyLimit, countedTicks, starsToday, settleDebt,
 } from '../src/game.js';
+import { withTick, withoutTask } from '../src/tasks.js';
 // The catalogue is pure on purpose — this suite reads it in plain node, which is why
 // the art lives in src/room.js and the numbers do not.
 import { ITEMS, SLOTS, FOR_SALE, LAYER, ROOM, itemById, defaultIn, itemsIn, clutchSpots, playArea, spreadOut, lanesFor, WALK_SWAY } from '../src/items.js';
@@ -717,6 +719,123 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
     ROOM.lanes.back + ROOM.sprite > ROOM.floorTopY && ROOM.lanes.front + ROOM.sprite + 1 <= ROOM.base.h && ROOM.lanes.back - 2 >= 0);
   check('the back row is further back than the one on show, the front row nearer',
     ROOM.lanes.back < defaultIn('carpet').seat.y && ROOM.lanes.front > defaultIn('carpet').seat.y);
+}
+
+// ---- the daily limit ----
+{
+  const T = '2026-12-01';
+  // A day log where `n` tasks were ticked on `on`, all of them on the task day `ds`.
+  const ticked = (ds, n, on) => {
+    let day = { oneOff: [], completed: {}, removedRecurring: [] };
+    for (let i = 0; i < n; i += 1) day = withTick(day, `${ds}-${i}`, true, on);
+    return { [ds]: day };
+  };
+  const g0 = { ...emptyGame(), baseline: 0 };
+
+  check('a day can earn five', DAILY_STARS === 5);
+  {
+    const days = ticked(T, 3, T);
+    check('a tick remembers the day it was made', days[T].tickedOn[`${T}-0`] === T);
+    check('ticks under the limit all count', countedTicks(days, g0, T) === 3);
+    check('and show as today\'s', starsToday(days, g0, T).earned === 3 && starsToday(days, g0, T).limit === 5);
+  }
+  {
+    const days = ticked(T, 8, T);
+    check('a day earns no more than its limit', countedTicks(days, g0, T) === 5, String(countedTicks(days, g0, T)));
+    const today = starsToday(days, g0, T);
+    check('today knows it ticked eight and earned five', today.ticked === 8 && today.earned === 5);
+  }
+  {
+    // Ticking last week's tasks today: the star is today's, whatever day the task is on.
+    const days = { ...ticked('2026-11-24', 4, T), ...ticked('2026-11-25', 4, T) };
+    check('catching up on old days still earns at most a day\'s limit', countedTicks(days, g0, T) === 5);
+    const spread = { ...ticked('2026-11-24', 4, '2026-11-24'), ...ticked('2026-11-25', 4, '2026-11-25') };
+    check('ticked on the days themselves, each day earns its own', countedTicks(spread, g0, T) === 8);
+  }
+  {
+    // Ticked before the limit arrived: no tick day, no limit.
+    const old = { [T]: { completed: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`t${i}`, true])) } };
+    check('ticks saved before the limit keep every star', countedTicks(old, g0, T) === 9);
+    check('and are no part of today', starsToday(old, g0, T).ticked === 0);
+    check('the old count and the new agree on an old log', countedTicks(old, g0, T) === totalCompleted(old));
+  }
+  {
+    const days = ticked(T, 3, '2026-12-02');
+    check('a day still to come earns nothing yet', countedTicks(days, g0, T) === 0);
+    check('and counts once it comes', countedTicks(days, g0, '2026-12-02') === 3);
+  }
+  {
+    let day = withTick({ completed: {} }, 'a', true, T);
+    day = withTick(day, 'a', false, T);
+    check('unticking forgets the tick day', !day.tickedOn && day.completed.a === false);
+    const gone = withoutTask(withTick({ completed: {} }, 'a', true, T), 'a');
+    check('deleting a task takes its tick and its day', !('a' in gone.completed) && !gone.tickedOn);
+    const tc = tickCounts({ [T]: { completed: { a: true, b: false }, tickedOn: { a: T, b: T } } });
+    check('an unticked task\'s stale day counts for nothing', tc.byDay[T] === 1 && tc.untimed === 0);
+  }
+
+  // Debts: a task unticked after its star was spent.
+  {
+    // Earn 3 today, spend 3, untick one: no star left to take back.
+    const days = ticked(T, 3, T);
+    const spentAll = { ...g0, spent: 3 };
+    check('spent everything: the balance is zero', stars(spentAll, countedTicks(days, spentAll, T)).balance === 0);
+    check('nothing owed, nothing settled', settleDebt(spentAll, countedTicks(days, spentAll, T), T) === null);
+    const after = { [T]: withTick(days[T], `${T}-0`, false, T) };
+    const total = countedTicks(after, spentAll, T);
+    const settled = settleDebt(spentAll, total, T);
+    check('unticking with no stars owes one, from tomorrow', settled && settled.debts['2026-12-02'] === 1, JSON.stringify(settled));
+    check('the balance stays at zero, not below', stars(settled, total).balance === 0 && settled.forgiven === 1);
+    check('and settling again owes nothing more', settleDebt(settled, total, T) === null);
+    check('today\'s limit is untouched', dailyLimit(settled, T) === 5);
+    check('tomorrow\'s limit is one less', dailyLimit(settled, '2026-12-02') === 4);
+    check('the day after is whole again', dailyLimit(settled, '2026-12-03') === 5);
+    check('today says what tomorrow holds', starsToday(after, settled, T).tomorrowLimit === 4);
+    // The next star earned shows: the debt is tomorrow's limit, not the next tick.
+    const again = { [T]: withTick(after[T], `${T}-0`, true, T) };
+    check('the next tick earns a star you can see', stars(settled, countedTicks(again, settled, T)).balance === 1);
+    // Tomorrow: ticking six earns four.
+    const tomorrow = { ...again, ...ticked('2026-12-02', 6, '2026-12-02') };
+    const today2 = starsToday(tomorrow, settled, '2026-12-02');
+    check('tomorrow earns at most four', today2.earned === 4 && today2.limit === 4 && today2.takenBack === 1);
+  }
+  {
+    // A balance to spare: unticking takes the star back, and nothing is owed.
+    const days = ticked(T, 3, T);
+    const g = { ...g0, spent: 1 };
+    const after = { [T]: withTick(days[T], `${T}-0`, false, T) };
+    check('with stars left, unticking just takes one back', stars(g, countedTicks(after, g, T)).balance === 1
+      && settleDebt(g, countedTicks(after, g, T), T) === null);
+  }
+  {
+    // Unticking past the limit takes nothing: today still earned its five.
+    const days = ticked(T, 7, T);
+    const g = { ...g0, spent: 5 };
+    const after = { [T]: withTick(days[T], `${T}-0`, false, T) };
+    check('unticking one of seven still leaves five earned', countedTicks(after, g, T) === 5
+      && settleDebt(g, countedTicks(after, g, T), T) === null);
+  }
+  {
+    // More than a day's worth owed carries on to the days after.
+    const g = { ...g0, debts: { '2026-12-02': 7 }, forgiven: 7 };
+    check('a debt of seven takes all of the first day', dailyLimit(g, '2026-12-02') === 0 && takenBack(g, '2026-12-02') === 5);
+    check('and two of the next', dailyLimit(g, '2026-12-03') === 3);
+    check('and none after that', dailyLimit(g, '2026-12-04') === 5);
+    check('nothing before the debt', dailyLimit(g, T) === 5);
+    const two = { ...g, debts: { '2026-12-02': 7, '2026-12-03': 1 } };
+    check('a second debt adds to what is still owed', dailyLimit(two, '2026-12-03') === 2 && dailyLimit(two, '2026-12-04') === 5);
+    const gap = { ...g, debts: { '2026-12-02': 12, '2026-12-10': 1 } };
+    check('a long debt runs out before a later one', dailyLimit(gap, '2026-12-04') === 3 && dailyLimit(gap, '2026-12-05') === 5
+      && dailyLimit(gap, '2026-12-10') === 4);
+  }
+  {
+    check('a save that never owed reads and writes as before',
+      JSON.stringify(normalizeGame({ ...emptyGame(), baseline: 3 })) === JSON.stringify({ ...emptyGame(), baseline: 3 }));
+    const odd = normalizeGame({ debts: { '2026-12-02': 2, nonsense: 3, '2026-12-03': -1, '2026-12-04': 1.5 }, forgiven: 'x' });
+    check('debts are read forgivingly', JSON.stringify(odd.debts) === '{"2026-12-02":2}' && odd.forgiven === undefined);
+    check('an empty debts object is dropped', !('debts' in normalizeGame({ debts: {} })));
+    check('before the hatchery starts, nothing is settled', settleDebt({ ...emptyGame(), spent: 2 }, 0, T) === null);
+  }
 }
 
 console.log(`\n${pass}/${pass + fail} passed`);

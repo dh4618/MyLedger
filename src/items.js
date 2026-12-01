@@ -7,7 +7,7 @@
 // door, joined by the `art` keys below.
 //
 // Adding to the room should be a data change. A new wallpaper, a second nest, a
-// lamp in the corner: an entry here, a file in assets/room, a name in strings.js.
+// lamp in the corner: an entry here, a picture in the Hatchery-iOS art/room, a name in strings.js.
 // Nothing in HatcheryPanel.jsx or theme.css should need touching, and if it does,
 // something that belongs in this file has leaked into them.
 
@@ -79,10 +79,10 @@ export const ITEMS = [
     // Two halves so that what sits in it sits *in* it: the back behind, the near
     // rim in front, and `nested` depth in between.
     pieces: [
-      { art: 'nestBack', w: 38, h: 15, y: 51, layer: LAYER.furnitureBack },
+      { art: 'nest_back', w: 38, h: 15, y: 51, layer: LAYER.furnitureBack },
       // Only drawn while something is in the nest — an empty bowl shows its back
       // half, which is what the art was drawn for.
-      { art: 'nestFront', w: 38, h: 15, y: 51, layer: LAYER.furnitureFront, overNested: true },
+      { art: 'nest_front', w: 38, h: 15, y: 51, layer: LAYER.furnitureFront, overNested: true },
     ],
     seat: { y: 37 },
     // Every egg you have is in the nest — that is what a nest is for — so this has to

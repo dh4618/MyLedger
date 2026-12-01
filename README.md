@@ -411,7 +411,7 @@ repeats to cover the difference. At 480, the container's maximum, it is 160.
 the game — an id, a slot, a price, where it stands, what it is drawn from, and at what
 depth. `src/room.js` holds the pictures and turns a save into a scene. The panel maps over
 that scene. So a second nest, a bought wallpaper or a lamp in the corner is **an entry in
-`items.js`, a file in `assets/room`, and a name in `strings.js`** — no change to the React
+`items.js`, a picture in the shared art (below), and a name in `strings.js`** — no change to the React
 and none to the CSS. If a change to the room needs either of those, something that belongs
 in the catalogue has leaked out of it.
 
@@ -682,11 +682,33 @@ over a row would eat the tap, and ticking three things quickly would miss.
 something to celebrate. And under `prefers-reduced-motion` no star is launched at all — the
 count still updates, it just arrives without the journey.
 
-**Stars are derived, never banked.** `balance = (tasks completed ever) − baseline − spent`,
-where the baseline is the completed-task count captured once, the first time the hatchery
-runs, and `spent` is eggs bought plus meals fed. That is how stars start at zero without a
-migration, and it means unticking a task takes its star back — the balance is a view of the
-log less what you have bought with it, not a parallel ledger that can disagree with it.
+**Stars are derived, never banked.** `balance = earned − baseline − spent + forgiven`,
+where `earned` is what the ticks have earned (below), the baseline is that count captured
+once, the first time the hatchery runs, and `spent` is eggs bought plus meals fed. That is
+how stars start at zero without a migration, and it means unticking a task takes its star
+back — the balance is a view of the log less what you have bought with it, not a parallel
+ledger that can disagree with it.
+
+**A day earns at most five** (`DAILY_STARS` in `game.js`). A star counts toward the day the
+task was **ticked**, not the day it is on: every tick saves today's key beside it, in
+`days[date].tickedOn[taskId]`, so catching up on last week, or ticking tomorrow's tasks
+today, still earns no more than five today. A sixth tick still ticks — the task is done,
+and the streak and the report say so — but no star flies. A tick saved before the limit
+has no day and counts as it always did, with no limit, so nobody's stars dropped when it
+arrived. A day still to come earns nothing yet.
+
+**Unticking with nothing to take back costs tomorrow.** When a task is unticked after its
+star was spent, the balance would go below zero. Instead it stays at zero and the star
+comes off **tomorrow's limit**: `settleDebt` records `debts[tomorrow] += 1`, and `forgiven`
+counts the stars those debts stood in for. More than five owed carries on to the days
+after, five a day. It watches the numbers rather than the untick, so it catches a debt
+however it came about — a goal's page, a restored backup. A tick, a spend and an untick
+can't make a star out of nothing, and the next star you earn shows as one.
+
+**The Day page says where today stands**: a slot for each of today's five stars, filled as
+they are earned, struck through when one is taken back, with a word when the day is full or
+tomorrow will be short. It is on every day's page, not only today's, because ticking last
+week's tasks earns today's stars.
 
 Growth, by contrast, **is** banked, and deliberately so. Untick a task after feeding and you
 go a star down; the meal is not regurgitated. Growth is what you bought with the star, and
@@ -718,15 +740,24 @@ runs a month of game actions and asserts the `days` blob comes out byte-identica
 
 ### The art
 
-`src/pixels.js` holds all sixteen creature sprites — **three frames each** — as a palette
-plus one string per row. A few KB gzipped, no image requests, crisp at any size through `<Pixel>`,
-and a redraw replaces that one file. They keep their own palettes rather than being
-recoloured per theme: they are drawn artwork, and each carries its own outline, so they read
-on every palette. `alt` is the second frame against the same palette: eyes closed, or for an
-egg the whole shape nudged a pixel.
+**The drawings are kept once, for all three apps**, in the Hatchery-iOS repository's
+[`art/`](https://github.com/dh4618/Hatchery-iOS/tree/main/art): for each creature a folder
+per stage with a PNG per animation (`fox/adult/fox_adult_blink.png`), and the room's pictures
+and the heart. Its `scripts/make-sprites.py --web ../MyLedger` writes this app's copy, so
+these are generated, never edited by hand:
 
-It is generated from 32 transparent 24×24 PNGs, and **three properties of that source are
-load-bearing**. A redraw should keep all three:
+- `src/creatureArt.js` — the creatures as data: a palette plus one string per row, in named
+  animations (an egg's `idle` and `wobble`; everyone else's `idle`, `blink` and `pet`)
+- `src/artPictures.js` and `src/assets/art/` — the pictures, by the snake_case names the
+  catalogue uses (`nest_back`, `room_tile_wa_iro`)
+
+`src/pixels.js` builds the sixteen sprites the app draws from `creatureArt.js` — three frames
+each: `rows` (idle), `alt` (blink, or an egg's first wobble) and `happy` (pet, or the second
+wobble). A few KB gzipped, no image requests, crisp at any size through `<Pixel>`. They keep
+their own palettes rather than being recoloured per theme: they are drawn artwork, and each
+carries its own outline, so they read on every palette.
+
+**Three properties of the drawings are load-bearing**, and the script checks all three:
 
 - **One canvas size for everything.** A stage's three frames then stack exactly, which is
   what lets the blink be one drawing over another instead of a swap; and the stages sit at
