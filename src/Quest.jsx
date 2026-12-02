@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { useLang } from './i18n/LanguageProvider';
 import Pixel from './Pixel';
-import { PIXEL_STAR, PIXEL_STAR_SMALL, PIXEL_CHEST, PIXEL_CHEST_OPEN } from './pixels';
+import { PIXEL_STAR, PIXEL_STAR_SMALL, PIXEL_CHEST, PIXEL_CHEST_OPEN, spriteFor } from './pixels';
 import { QUEST, BONUS_STARS } from './game';
 
 // The daily quest: tick tasks, reach a milestone, collect its stars. Three pieces:
@@ -95,7 +95,6 @@ export function QuestSheet({ quest, bonus, onClose, onCollect, onCollectBonus })
             <div className="dt-quest-row-name">{t('quest.bonus')}</div>
             <div className="dt-quest-row-reward">
               <Pixel sprite={PIXEL_STAR_SMALL} size={14} /><span>+{BONUS_STARS}</span>
-              <span className="dt-quest-expires">· {t('quest.bonusExpires')}</span>
             </div>
           </div>
           {bonus === 'claimed' ? (
@@ -166,5 +165,29 @@ export function BonusChest({ state, onCollect, onOpenQuest }) {
       <Pixel sprite={state === 'claimed' ? PIXEL_CHEST_OPEN : PIXEL_CHEST} size={24} />
       {ready && <span className="dt-bonus-dot" aria-hidden="true" />}
     </button>
+  );
+}
+
+// A hidden achievement's egg arriving. Like a reward, it stays until it is taken in; nothing
+// says which achievement it was for — finding out is half of it — and the pet's name stays
+// ??? until it hatches, as any pet's does.
+export function GiftPopup({ gift, onAccept }) {
+  const { t } = useLang();
+  const button = useRef(null);
+  useEffect(() => { if (button.current) button.current.focus(); }, [gift.id]);
+  return (
+    <div className="dt-tada dt-reward dt-gift" role="alertdialog" aria-modal="true" aria-label={t('gift.title')} data-gift={gift.id}>
+      <div className="dt-tada-card">
+        <div className="dt-tada-burst" aria-hidden="true">
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+            <span key={i} className="dt-tada-spark" style={{ '--angle': `${i * 45}deg` }} />
+          ))}
+          <Pixel sprite={spriteFor(gift.species, 'egg')} size={96} />
+        </div>
+        <div className="dt-tada-word">{t('gift.title')}</div>
+        <div className="dt-tada-name">{t('gift.body')}</div>
+        <button ref={button} className="dt-btn-primary dt-reward-collect" onClick={onAccept}>{t('gift.accept')}</button>
+      </div>
+    </div>
   );
 }

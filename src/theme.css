@@ -1419,8 +1419,10 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
 .dt-collection { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 /* A button for anything you can put on show, a plain div for an unopened egg, which
    holds the Open button instead. Hence the resets: a bare <button> brings its own
-   font, its own colour — on iOS, link blue — and centred text it does not want. */
-.dt-creature-card {
+   font, its own colour — on iOS, link blue — and centred text it does not want. A pet not
+   yet met is the same card, greyed (dt-dex-card), and not a creature card: it is not yours. */
+.dt-creature-card,
+.dt-dex-card {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1808,7 +1810,7 @@ div.dt-creature-card { cursor: default; }
 .dt-quest-row-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
 
 /* The reward: the hatch card's burst, round the stars it pays. */
-.dt-reward { z-index: 85; }
+.dt-reward { z-index: 85; background: color-mix(in srgb, var(--bg) 94%, transparent); }
 .dt-reward-stars { display: flex; gap: 8px; justify-content: center; color: var(--accent); }
 .dt-reward-amount { margin-top: 4px; font-family: var(--font-mono); font-size: 15px; font-weight: 600; color: var(--accent); }
 .dt-reward-collect { margin-top: 18px; min-width: 180px; flex: none; }
@@ -1857,4 +1859,14 @@ div.dt-creature-card { cursor: default; }
   background: var(--danger); box-shadow: 0 0 0 2px var(--bg);
 }
 .dt-quest-chest { color: var(--accent); flex-shrink: 0; }
-.dt-quest-expires { color: var(--muted); font-family: var(--font-ui); }
+
+/* ---- Pets not yet met, and an egg on the doorstep ---- */
+.dt-dex-card { color: var(--muted); opacity: 0.45; }
+.dt-dex-card:active { transform: scale(0.97); }
+.dt-dex-peek { display: flex; align-items: center; gap: 16px; color: var(--muted); }
+.dt-dex-name { font-size: 16px; font-weight: 600; color: var(--ink); }
+.dt-dex-hint { font-size: 14px; color: var(--ink); margin-top: 4px; line-height: 1.4; }
+.dt-doorstep {
+  margin: 0 0 10px; padding: 10px 12px; border-radius: var(--radius);
+  background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600;
+}

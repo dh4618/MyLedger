@@ -4,7 +4,8 @@
 // thing that earns anything, and nothing here can tick a task on your behalf — the
 // report and the streak stay true whatever happens in here.
 
-import { SPECIES_IDS, SPECIES_TIERS } from './pixels.js';
+import { SPECIES_IDS, SPECIES_TIERS, SPECIES_FROM } from './pixels.js';
+import { computeStreak } from './streak.js';
 import { SLOTS, ACCESSORIES, itemById, defaultIn } from './items.js';
 import { seedFromId } from './seeds.js';
 
@@ -134,6 +135,12 @@ export function normalizeGame(raw) {
       });
     }
     if (Object.keys(claims).length) g.claims = claims; else delete g.claims;
+  }
+  // The hidden achievements whose egg has arrived. Any string is kept, as `owned` keeps an
+  // item it doesn't know: an achievement from a later version is still one already paid.
+  if (g.gifts !== undefined) {
+    const gifts = Array.isArray(g.gifts) ? [...new Set(g.gifts.filter((x) => typeof x === 'string' && x))] : [];
+    if (gifts.length) g.gifts = gifts; else delete g.gifts;
   }
   // The days whose all-done bonus was collected, in order.
   if (g.bonus !== undefined) {
@@ -341,6 +348,114 @@ export function startQuest(game, days, today) {
   return next;
 }
 
+// ---- hidden achievements ----
+//
+// Some pets never come out of a store egg: each comes from a hidden achievement instead —
+// the art names which (`from`, SPECIES_FROM) — and arrives as an egg of its own the first
+// time that achievement is met. Nothing lists them; the collection shows such a pet greyed
+// out, with a hint. History counts: a best streak, a project and a long run of an every-day
+// task from before any of this still earn their egg.
+//
+// The numbers are tuning, like the egg price, and expected to change. The ids are names, and
+// do not: the art's `from` and every save's `gifts` refer to them, so `streak-5` keeps its id
+// if its streak becomes seven days.
+export const STREAK_EGGS = [5, 10];
+// A project goal with more than this many of its tasks ticked.
+export const PROJECT_TASKS = 5;
+// Days running that an every-day repeating task is done.
+export const DAILY_RUN = 30;
+export const ACHIEVEMENTS = [
+  { id: 'streak-5', kind: 'streak', at: STREAK_EGGS[0] },
+  { id: 'streak-10', kind: 'streak', at: STREAK_EGGS[1] },
+  { id: 'project', kind: 'project', at: PROJECT_TASKS },
+  { id: 'daily-30', kind: 'daily', at: DAILY_RUN },
+];
+
+const dayAfter = (ds) => {
+  const t = new Date(Date.UTC(+ds.slice(0, 4), +ds.slice(5, 7) - 1, +ds.slice(8, 10) + 1));
+  return t.toISOString().slice(0, 10);
+};
+const ticked = (days, ds, id) => !!(days[ds] && days[ds].completed && days[ds].completed[id] === true);
+
+// What the achievements are judged on, all of it read from what is already saved:
+//   streak    the best run of days with something ticked, ever
+//   project   the most ticked tasks under one project goal that has been achieved
+//   daily     the longest run of days an every-day repeating task was done, ever — a day it
+//             was skipped, or not done, ends the run
+export function achievementFacts({ days = {}, recurring = [], goals = [], today }) {
+  const streak = computeStreak(days, today).longest;
+
+  // Which goal each task belongs to: one-off tasks by their own goalId, repeating tasks by
+  // theirs. A project counts every tick of its tasks.
+  const goalOf = {};
+  recurring.forEach((r) => { if (r && r.id) goalOf[r.id] = r.goalId || null; });
+  Object.values(days).forEach((day) => (day && Array.isArray(day.oneOff) ? day.oneOff : [])
+    .forEach((t) => { if (t && t.id) goalOf[t.id] = t.goalId || null; }));
+  const projects = new Set(goals.filter((g) => g && g.kind === 'project' && g.achievedDate).map((g) => g.id));
+  const perGoal = {};
+  Object.values(days).forEach((day) => Object.keys((day && day.completed) || {}).forEach((id) => {
+    const goal = goalOf[id];
+    if (day.completed[id] === true && goal && projects.has(goal)) perGoal[goal] = (perGoal[goal] || 0) + 1;
+  }));
+  const project = Math.max(0, ...Object.values(perGoal));
+
+  // Every-day repeats: weekly on all seven days. Walked day by day from when it began to when
+  // it ended, or today.
+  let daily = 0;
+  recurring.forEach((r) => {
+    if (!r || r.freq === 'monthly' || typeof r.createdDate !== 'string') return;
+    const weekdays = Array.isArray(r.days) && r.days.length ? r.days : [0, 1, 2, 3, 4, 5, 6];
+    if (![0, 1, 2, 3, 4, 5, 6].every((d) => weekdays.includes(d))) return;
+    const last = r.endDate && r.endDate < today ? r.endDate : today;
+    let run = 0;
+    for (let ds = r.createdDate; ds <= last; ds = dayAfter(ds)) {
+      run = ticked(days, ds, r.id) ? run + 1 : 0;
+      if (run > daily) daily = run;
+    }
+  });
+  return { streak, project, daily };
+}
+
+// The achievements met, in ACHIEVEMENTS order.
+export function earnedAchievements(facts) {
+  return ACHIEVEMENTS.filter((a) => (a.kind === 'streak' ? facts.streak >= a.at
+    : a.kind === 'project' ? facts.project > a.at
+      : facts.daily >= a.at)).map((a) => a.id);
+}
+
+// The eggs earned and not yet arrived: an achievement met, a pet drawn that comes from it,
+// and its egg not yet given. { id, species }, in ACHIEVEMENTS order.
+export function giftsWaiting(game, facts, from = SPECIES_FROM) {
+  const g = normalizeGame(game);
+  const given = new Set(g.gifts || []);
+  return earnedAchievements(facts).filter((id) => !given.has(id)).flatMap((id) => {
+    const species = SPECIES_IDS.find((s) => from && from[s] === id);
+    return species ? [{ id, species }] : [];
+  });
+}
+
+// Taking an earned egg in: an opened egg of its pet, from scratch, and the achievement written
+// down so it never pays again. Null when it isn't waiting — and when the shelf is full, which
+// is how it waits on the doorstep until a hatch makes room.
+export function acceptGift(game, id, eggId, facts, from = SPECIES_FROM) {
+  const g = normalizeGame(game);
+  const gift = giftsWaiting(g, facts, from).find((x) => x.id === id);
+  if (!gift || g.eggs.length >= MAX_EGGS) return null;
+  return {
+    ...g,
+    eggs: [...g.eggs, { id: eggId, species: gift.species, progress: 0 }],
+    gifts: [...(g.gifts || []), id],
+  };
+}
+
+// The pets not yet had — no egg of one, no creature — for the collection to show greyed out.
+// Each with the hint it shows: its achievement's, or none for a pet from the store's eggs.
+export function undiscovered(game, from = SPECIES_FROM) {
+  const g = normalizeGame(game);
+  const had = new Set([...g.eggs, ...g.creatures].map((x) => x.species).filter(Boolean));
+  return SPECIES_IDS.filter((s) => !had.has(s)).map((s) => ({ species: s, from: (from && from[s]) || null }));
+}
+
 // Stages are by tier: a Rare pet takes more meals to reach each one.
 export const stageOf = (progress, tier = 'common') => {
   const at = stageAtOf(tier);
@@ -380,10 +495,10 @@ export function activeEntry(game) {
 
 // ---- reducers: each returns a new game, or null when the action isn't allowed ----
 
-export function buyEgg(game, total, newId, tiers = SPECIES_TIERS) {
+export function buyEgg(game, total, newId, tiers = SPECIES_TIERS, from = SPECIES_FROM) {
   const g = normalizeGame(game);
   if (g.eggs.length >= MAX_EGGS) return null;
-  if (eggsWaiting(g, tiers) <= 0) return null;
+  if (eggsWaiting(g, tiers, from) <= 0) return null;
   const { balance } = stars(g, total);
   if (balance < EGG_PRICE) return null;
   return { ...g, spent: g.spent + EGG_PRICE, eggs: [...g.eggs, { id: newId, species: null, progress: 0 }] };
@@ -406,31 +521,36 @@ export function unlocks(game, tiers = SPECIES_TIERS) {
 }
 
 // The pets an egg could hold: unlocked, and not one you have — counting opened eggs.
-export function eggPool(game, tiers = SPECIES_TIERS) {
+//
+// Only the store's pets: one that comes from a hidden achievement (`from`, the art's) never
+// comes out of an egg you buy.
+export const storePets = (from = SPECIES_FROM) => SPECIES_IDS.filter((s) => !(from && from[s]));
+
+export function eggPool(game, tiers = SPECIES_TIERS, from = SPECIES_FROM) {
   const g = normalizeGame(game);
   const had = new Set([...g.eggs, ...g.creatures].map((x) => x.species).filter(Boolean));
   const open = unlocks(g, tiers);
-  return SPECIES_IDS.filter((s) => !had.has(s) && open[tierOf(s, tiers)]);
+  return storePets(from).filter((s) => !had.has(s) && open[tierOf(s, tiers)]);
 }
 
 // How many more eggs there are new pets for: the pool, less the unopened eggs already
 // waiting for one of them. An egg is only sold while this is above zero, so no egg is
 // ever empty and none is ever a repeat.
-export function eggsWaiting(game, tiers = SPECIES_TIERS) {
+export function eggsWaiting(game, tiers = SPECIES_TIERS, from = SPECIES_FROM) {
   const g = normalizeGame(game);
-  return eggPool(g, tiers).length - g.eggs.filter((e) => !e.species).length;
+  return eggPool(g, tiers, from).length - g.eggs.filter((e) => !e.species).length;
 }
 
 // Why no egg can be bought for a new pet, for the store to say what comes next: null
 // when one can; `held` when the eggs you have already hold every pet you can find;
 // `rare` with how many more adults it takes; `legendary`; or `all` when there is nothing
 // left to find.
-export function eggBlock(game, tiers = SPECIES_TIERS) {
+export function eggBlock(game, tiers = SPECIES_TIERS, from = SPECIES_FROM) {
   const g = normalizeGame(game);
-  if (eggsWaiting(g, tiers) > 0) return null;
-  if (eggPool(g, tiers).length > 0) return { reason: 'held' };
+  if (eggsWaiting(g, tiers, from) > 0) return null;
+  if (eggPool(g, tiers, from).length > 0) return { reason: 'held' };
   const had = new Set([...g.eggs, ...g.creatures].map((x) => x.species).filter(Boolean));
-  const missing = SPECIES_IDS.filter((s) => !had.has(s)).map((s) => tierOf(s, tiers));
+  const missing = storePets(from).filter((s) => !had.has(s)).map((s) => tierOf(s, tiers));
   const open = unlocks(g, tiers);
   if (!open.rare && missing.includes('rare')) return { reason: 'rare', need: RARE_AFTER_ADULTS - open.adults };
   if (!open.legendary && missing.includes('legendary')) return { reason: 'legendary' };
@@ -443,14 +563,15 @@ export function eggBlock(game, tiers = SPECIES_TIERS) {
 // From the pool, each pet weighted by its tier. An egg bought before rarity — when the
 // pool may hold less than the eggs waiting — still opens: into any pet you don't have,
 // or, with nothing new left at all, any pet.
-export function openEgg(game, eggId, pick, tiers = SPECIES_TIERS) {
+export function openEgg(game, eggId, pick, tiers = SPECIES_TIERS, from = SPECIES_FROM) {
   const g = normalizeGame(game);
   const egg = g.eggs.find((e) => e.id === eggId);
   if (!egg || egg.species) return null;
   const had = new Set([...g.eggs, ...g.creatures].map((x) => x.species).filter(Boolean));
-  let pool = eggPool(g, tiers);
-  if (!pool.length) pool = SPECIES_IDS.filter((s) => !had.has(s));
-  if (!pool.length) pool = SPECIES_IDS;
+  const store = storePets(from).length ? storePets(from) : SPECIES_IDS;
+  let pool = eggPool(g, tiers, from);
+  if (!pool.length) pool = store.filter((s) => !had.has(s));
+  if (!pool.length) pool = store;
   const weights = pool.map((s) => TIER_WEIGHT[tierOf(s, tiers)]);
   let r = Math.abs(Math.trunc(pick)) % weights.reduce((a, b) => a + b, 0);
   let i = 0;

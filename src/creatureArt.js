@@ -14,6 +14,10 @@ export const SPECIES_TIERS = {
   inky: 'common',
 };
 
+// The hidden achievement a pet comes from, for a pet that never comes out of a store egg.
+export const SPECIES_FROM = {
+};
+
 // species -> stage -> { w, h, palette, animations: { name: [frame, ...] } }, a frame being
 // one string per row.
 export const CREATURES = {

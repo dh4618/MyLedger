@@ -25,10 +25,17 @@
 //   - Every pixel solid or clear. The frog's eyes, the cat's muzzle and Inky's page are
 //     white paint, not holes, and only a real alpha channel says which is which.
 
-import { CREATURES, SPECIES_TIERS } from './creatureArt.js';
+import { CREATURES, SPECIES_TIERS, SPECIES_FROM as ART_FROM } from './creatureArt.js';
 
 // Each pet's rarity, as the art lists it: { species: 'common' | 'rare' | 'legendary' }.
 export { SPECIES_TIERS };
+
+// Which pets come from a hidden achievement instead of a store egg, as the art says. The
+// browser suites can stand in a map of their own while the dev server runs — every pet drawn
+// so far comes from store eggs, so without one there would be nothing to see — and nothing
+// else can: a production build reads the art's and only the art's.
+const testFrom = typeof window !== 'undefined' && import.meta.env && import.meta.env.DEV ? window.__hatcheryFrom : null;
+export const SPECIES_FROM = testFrom && typeof testFrom === 'object' ? testFrom : ART_FROM;
 
 export const PIXEL_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 
@@ -61,6 +68,10 @@ export const spriteFor = (species, stage) => {
   if (!s) return MYSTERY_EGG;
   return s[stage] || s.egg;
 };
+
+// A pet not yet discovered: its shape in one flat colour — whatever it is drawn in — so the
+// collection can show what there is to find without giving away how it looks.
+export const silhouette = (sprite) => (sprite ? { ...sprite, palette: sprite.palette.map(() => 'currentColor') } : sprite);
 
 // Whether a sprite has a second frame at all. The furniture below does not, and the
 // room asks before it stacks one.

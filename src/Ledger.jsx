@@ -7,7 +7,7 @@ import useGoals from './useGoals';
 import useTasks from './useTasks';
 import useHatchery from './useHatchery';
 import StarFlights, { useStarFlights } from './StarFlights';
-import { QuestRing, QuestSheet, RewardPopup } from './Quest';
+import { QuestRing, QuestSheet, RewardPopup, GiftPopup } from './Quest';
 import Pixel from './Pixel';
 import DayPage from './DayPage';
 import HatcheryPanel from './HatcheryPanel';
@@ -61,7 +61,7 @@ export default function Ledger() {
   // Every task on today's page ticked — the whole day, not the goal filter's view of it.
   const todaysTasks = tasks.getTasksForDate(todayStr);
   const allDone = todaysTasks.length > 0 && todaysTasks.every((task) => tasks.isDone(todayStr, task.id));
-  const hatchery = useHatchery(store, { days: tasks.days, todayStr, allDone });
+  const hatchery = useHatchery(store, { days: tasks.days, todayStr, allDone, recurring: tasks.recurring, goals: goals.list });
   // Every key on the server, in the order they are read and written to a backup.
   const stored = [...goals.stored, ...tasks.stored, ...hatchery.stored];
   useLoad(store, stored);
@@ -209,6 +209,8 @@ export default function Ledger() {
                would make the plain-egg icon unreachable. */
             onPin={hatchery.pin}
             onUnpin={hatchery.unpin}
+            dex={hatchery.dex}
+            doorstep={!!hatchery.gift && !hatchery.giftFits}
           />
         )}
 
@@ -246,6 +248,10 @@ export default function Ledger() {
           />
         )}
         {reward && <RewardPopup reward={reward} today={todayStr} onCollect={collect} />}
+        {/* A hidden achievement's egg, after any quest reward, once there is room for it. */}
+        {!reward && hatchery.gift && hatchery.giftFits && (
+          <GiftPopup gift={hatchery.gift} onAccept={() => hatchery.acceptGift(hatchery.gift.id)} />
+        )}
 
         <StarFlights flights={stars.flights} onLand={stars.land} />
 

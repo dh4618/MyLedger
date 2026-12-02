@@ -4,7 +4,7 @@ import { useLang } from './i18n/LanguageProvider';
 import Pixel from './Pixel';
 import Pet from './Pet';
 import TierBadge from './TierBadge';
-import { spriteFor, contentBox, MYSTERY_EGG, PIXEL_STAR_SMALL } from './pixels';
+import { spriteFor, contentBox, silhouette, MYSTERY_EGG, PIXEL_STAR_SMALL } from './pixels';
 import { ROOM, LAYER, WALK_SWAY, playArea, spreadOut, lanesFor, clutchSpots } from './items';
 import { roomScene } from './room';
 import { useTheme } from './ThemeProvider';
@@ -56,7 +56,7 @@ const hitArea = (sprite) => {
 //
 // The panel only ever reads the task log. Nothing in here can tick a task, which is
 // what keeps the report and the streak honest while this sits on top of them.
-export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, onPin, onUnpin }) {
+export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, onPin, onUnpin, dex = [], doorstep = false }) {
   const { t } = useLang();
   const { balance } = stars(game, total);
   const active = activeEntry(game);
@@ -158,6 +158,8 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
   // load-bearing: growing up released the slot in the same update that changed the
   // stage, so watching the slot missed the last transition of the four.)
   const [tada, setTada] = useState(null);
+  // The greyed-out pet whose card is open, if any.
+  const [peek, setPeek] = useState(null);
   const stages = useMemo(() => new Map(rows.map((r) => [r.id, r.stage])), [rows]);
   const seen = useRef(null);
   useEffect(() => {
@@ -378,6 +380,9 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
         /* The Raise button used to say what a card was for. Tapping one does not, so
            this does. */
         : <div className="dt-hint" style={{ marginTop: 0, marginBottom: 8 }}>{t('game.collectionHint')}</div>}
+      {/* An earned egg with no space for it yet. It arrives, with its popup, when a hatch
+          makes room. */}
+      {doorstep && <div className="dt-doorstep" role="status">{t('gift.doorstep')}</div>}
       <div className="dt-collection">
         {rows.map((row) => {
           const unopened = !row.species;
@@ -443,6 +448,20 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
             </button>
           );
         })}
+        {/* Every pet not yet had, greyed out: its shape, and nothing else. Tapping one says
+            only what it would take to meet it — for a pet from a hidden achievement, a hint. */}
+        {dex.map((d) => (
+          <button
+            key={`dex-${d.species}`}
+            type="button"
+            className="dt-dex-card"
+            data-dex={d.species}
+            aria-label={t('dex.unknown')}
+            onClick={() => setPeek(d)}
+          >
+            <Pixel sprite={silhouette(spriteFor(d.species, 'adult'))} size={60} fit="canvas" />
+          </button>
+        ))}
       </div>
 
       {/* ---- the album ---- */}
@@ -490,6 +509,20 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
         the thing the stars were for and it deserves the screen for two seconds. The
         sprite is the new one, so hatching reveals both the animal and its name here
         — which is the first time either has been shown. */}
+    {peek && (
+      <div className="dt-modal-overlay" onClick={() => setPeek(null)}>
+        <div className="dt-modal-sheet dt-dex-sheet" role="dialog" aria-modal="true" aria-label={t('dex.unknown')} onClick={(e) => e.stopPropagation()}>
+          <div className="dt-dex-peek">
+            <Pixel sprite={silhouette(spriteFor(peek.species, 'adult'))} size={72} fit="canvas" />
+            <div>
+              <div className="dt-dex-name">{t('game.unknownName')}</div>
+              <div className="dt-dex-hint" data-hint={peek.from || 'egg'}>{t(peek.from ? `hint.${peek.from}` : 'dex.fromEgg')}</div>
+            </div>
+          </div>
+          <button className="dt-btn-secondary" style={{ width: '100%', marginTop: 16 }} onClick={() => setPeek(null)}>{t('common.close')}</button>
+        </div>
+      </div>
+    )}
     {tada && (
       <div className="dt-tada" onClick={(e) => { e.stopPropagation(); setTada(null); }} role="status">
         <div className="dt-tada-card">

@@ -433,6 +433,35 @@ already own stay.
 The rules are `tierOf`, `unlocks`, `eggPool`, `eggsWaiting`, `eggBlock` and `openEgg` in
 `src/game.js`; the phone apps match them through the parity fixtures.
 
+### Hidden achievements
+
+Some pets never come out of a store egg. Each comes from a **hidden achievement** instead, and
+arrives as an egg of its own the first time that achievement is met. Nothing lists them.
+
+| id | earned when (`game.js`) |
+|---|---|
+| `streak-5`, `streak-10` | the best streak ever reaches `STREAK_EGGS` (5, then 10 days) |
+| `project` | a project goal is achieved with more than `PROJECT_TASKS` (5) of its tasks ticked |
+| `daily-30` | a repeating task due every day is done `DAILY_RUN` (30) days running |
+
+- **Which pet** an achievement brings is the art's to say: `"from": "streak-5"` beside the
+  pet's tier in the Hatchery-iOS repository's `art/creatures/animations.json`, carried into
+  `SPECIES_FROM`. One pet per achievement; with none drawn for it, an achievement brings
+  nothing. Such a pet is left out of the store's eggs (`storePets`).
+- **History counts** (`achievementFacts`): a best streak from months ago, a project finished
+  before this existed, a long run of an every-day task all earn their egg.
+- **Once each**: the achievements paid are written down (`gifts`), and the numbers can change
+  without renaming them.
+- **Arriving**: a popup — *A visitor!* — that stays until **Take it in**, after any quest
+  reward. With the shelf full it waits on the doorstep, and the Pet page says so, until a hatch
+  makes room (`acceptGift` refuses until then).
+- **The collection** ends with every pet not yet met, as a grey silhouette (`undiscovered`).
+  Tapping one shows ??? and a hint: the achievement's (`hint.<id>` in the strings, e.g. *This
+  pet likes flames!*), or *Might be in a mystery egg*.
+
+The browser suites stand in a `from` map of their own on the dev server
+(`launch({ from })`), since the drawn pets all come from store eggs.
+
 ### The room
 
 At the top of the tab is a **room**: a papered wall, a brick dado, a nest on the left and
