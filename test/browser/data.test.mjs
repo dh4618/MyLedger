@@ -31,6 +31,8 @@ const PETS = {
   creatures: [{ id: 'c1', species: 'fox', progress: ADULT_AT }],
   activeId: 'c1', icon: { species: 'fox', stage: 'adult' },
   owned: ['cushion'], room: {},
+  // The history above is a 12-day streak, which brings Ember's egg: already taken in.
+  gifts: ['streak-5', 'streak-10'],
 };
 
 const openSettings = async (page) => {
