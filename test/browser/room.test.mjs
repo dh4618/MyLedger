@@ -951,7 +951,7 @@ async function run() {
     await browser.close();
   }
 
-  // ---- hatching is what tells you, and feeding is what hatches ----
+  // ---- growing up is what tells you: hatching alone does not ----
   {
     // One meal short of the threshold, with a star in the bank to pay for it.
     const onTheEdge = {
@@ -967,7 +967,27 @@ async function run() {
     await page.locator('.dt-feed-btn').click();
     await page.waitForTimeout(400);
     const tada = await page.locator('.dt-tada').innerText();
-    check('the meal that hatches it announces the name', /Frog/.test(tada), tada);
+    check('the meal that hatches it does not name it', /\?\?\?/.test(tada) && !/Frog/.test(tada), tada);
+    await page.locator('.dt-tada').click();
+    await page.waitForTimeout(250);
+    check('the kid is still ???', /\?\?\?/.test(await page.locator('.dt-raise-card').innerText())
+      && !/Frog/.test(await page.locator('.dt-page').innerText()));
+    check('no errors', errors.length === 0, errors.join(' | '));
+    await browser.close();
+  }
+  {
+    // A young adult one meal short of grown.
+    const nearlyGrown = {
+      baseline: 0, spent: 0, eggs: [],
+      creatures: [{ id: 'c1', species: 'frog', progress: ADULT_AT - 1 }], activeId: 'c1', icon: null,
+    };
+    const { browser, page, errors } = await launch({ seed: seed(nearlyGrown, 3) });
+    await openPet(page);
+    check('a young adult is still ???', !/Frog/.test(await page.locator('.dt-page').innerText()));
+    await page.locator('.dt-feed-btn').click();
+    await page.waitForTimeout(400);
+    const tada = await page.locator('.dt-tada').innerText();
+    check('the meal that grows it up announces the name', /Frog/.test(tada), tada);
     await page.locator('.dt-tada').click();
     await page.waitForTimeout(250);
 
@@ -1045,7 +1065,7 @@ async function run() {
     const sheet = await page.locator('.dt-page').innerText();
     check('zh: the unhatched egg is still ???', /\?\?\?/.test(sheet));
     check('zh: and is not named', !/青蛙/.test(sheet), sheet);
-    check('zh: the fox is named', /狐狸/.test(sheet));
+    check('zh: the grown fox is named, in English as everywhere', /Fox/.test(sheet) && !/狐狸/.test(sheet), sheet);
     for (const w of [402, 440]) {
       await page.setViewportSize({ width: w, height: 874 });
       await page.waitForTimeout(150);

@@ -268,7 +268,7 @@ async function run() {
     check('a stage change raises a ta-da', await page.locator('.dt-tada').count() === 1);
     const card = await page.locator('.dt-tada').innerText();
     check('it says ta-da', /Ta-da/.test(card), card);
-    check('it names the creature', /Frog/.test(card), card);
+    check('a pet not yet grown is not named', /\?\?\?/.test(card) && !/Frog/.test(card), card);
     check('and nothing else: no stage', !/Young adult|Kid|Adult/.test(card), card);
     check('and no tier', !/Common|Rare|Legendary/.test(card) && await page.locator('.dt-tada .dt-tier').count() === 0, card);
     check('it draws the new stage, in pixels',
@@ -420,7 +420,7 @@ async function run() {
 
   // ---- Chinese ----
   {
-    const g = { baseline: 0, spent: 0, eggs: [], creatures: [{ id: 'c1', species: 'cat', progress: KID_AT }], activeId: 'c1' };
+    const g = { baseline: 0, spent: 0, eggs: [], creatures: [{ id: 'c1', species: 'cat', progress: ADULT_AT }], activeId: 'c1' };
     const { browser, page, errors } = await launch({ seed: seed(g), lang: 'zh-CN' });
     await openHatchery(page);
     const txt = await page.locator('.dt-page').innerText();
@@ -431,9 +431,10 @@ async function run() {
       await page.locator('.dt-wordmark').innerText());
     check('zh: the page sections are translated', /喂养/.test(txt) && /合集/.test(txt), txt.slice(0, 120));
     check('zh: and the old wording is gone', !/正在养育/.test(txt) && !/收藏/.test(txt), txt.slice(0, 120));
-    check('zh: species and stage names are translated', /虎斑猫/.test(txt) && /幼年/.test(txt), txt.slice(0, 200));
-    check('zh: no untranslated Latin in the slot card',
-      !/[A-Za-z]/.test(await page.locator('.dt-raise-card').innerText()), await page.locator('.dt-raise-card').innerText());
+    check('zh: the stage is translated', /成年/.test(txt), txt.slice(0, 200));
+    check('zh: the pet keeps its English name', /Tabby Cat/.test(txt) && !/虎斑猫/.test(txt), txt.slice(0, 200));
+    check('zh: and nothing else in the slot card is in Latin letters',
+      !/[A-Za-z]/.test((await page.locator('.dt-raise-card').innerText()).replace('Tabby Cat', '')), await page.locator('.dt-raise-card').innerText());
     check('no errors in zh', errors.length === 0, errors.join(' | '));
     await browser.close();
   }

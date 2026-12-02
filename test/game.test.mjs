@@ -538,35 +538,42 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
     ...emptyGame(), baseline: 0,
     eggs: [{ id: 'e1', species: 'fox', progress: 0 }],
   };
-  check('an opened egg still names nothing — the name is what hatching is for',
+  check('an opened egg still names nothing — the name is what raising it is for',
     knownSpecies(opened).size === 0, JSON.stringify([...knownSpecies(opened)]));
 
-  // One meal short of hatching is still an egg, and the name must not appear early.
+  // Hatching is not enough any more: the name waits until one of a species is grown.
   const nearly = { ...opened, eggs: [{ id: 'e1', species: 'fox', progress: KID_AT - 1 }], activeId: 'e1' };
   check('an egg one meal short names nothing', knownSpecies(nearly).size === 0);
-  check('the meal that hatches it is what names it', knownSpecies(feed(nearly, 99)).has('fox'),
+  check('nor does the meal that hatches it', knownSpecies(feed(nearly, 99)).size === 0,
     JSON.stringify([...knownSpecies(feed(nearly, 99))]));
+  const kid = { ...emptyGame(), baseline: 0, creatures: [{ id: 'c1', species: 'fox', progress: KID_AT }] };
+  check('a kid is not named', knownSpecies(kid).size === 0);
+  const young = { ...emptyGame(), baseline: 0, creatures: [{ id: 'c1', species: 'fox', progress: ADULT_AT - 1 }], activeId: 'c1' };
+  check('nor a young adult one meal short of grown', knownSpecies(young).size === 0);
+  check('the meal that grows it up is what names it', knownSpecies(feed(young, 99)).has('fox'),
+    JSON.stringify([...knownSpecies(feed(young, 99))]));
 
-  const hatched = {
+  const grown = {
     ...emptyGame(), baseline: 0,
-    creatures: [{ id: 'c1', species: 'fox', progress: KID_AT }],
+    creatures: [{ id: 'c1', species: 'fox', progress: ADULT_AT }],
   };
-  check('a hatched creature names its species', knownSpecies(hatched).has('fox'));
-  check('and only its own', !knownSpecies(hatched).has('frog'));
+  check('a grown creature names its species', knownSpecies(grown).has('fox'));
+  check('and only its own', !knownSpecies(grown).has('frog'));
 
-  // One hatched fox tells you what a fox is, so a second fox egg has nothing to hide.
-  const second = { ...hatched, eggs: [{ id: 'e2', species: 'fox', progress: 0 }] };
-  check('a species stays named once one has hatched', knownSpecies(second).has('fox'));
+  // One grown fox tells you what a fox is, so a second fox has nothing to hide.
+  const second = { ...grown, eggs: [{ id: 'e2', species: 'fox', progress: 0 }] };
+  check('a species stays named once one is grown', knownSpecies(second).has('fox'));
 
   const both = {
     ...emptyGame(), baseline: 0,
-    creatures: [{ id: 'c1', species: 'fox', progress: ADULT_AT }, { id: 'c2', species: 'cat', progress: KID_AT }],
+    creatures: [{ id: 'c1', species: 'fox', progress: ADULT_AT }, { id: 'c2', species: 'cat', progress: ADULT_AT },
+      { id: 'c3', species: 'inky', progress: KID_AT }],
     eggs: [{ id: 'e1', species: 'frog', progress: 0 }, { id: 'e2', species: null, progress: 0 }],
   };
   const named = knownSpecies(both);
-  check('two hatched species are both named', named.has('fox') && named.has('cat'));
-  check('an unhatched one among them is not', !named.has('frog'), JSON.stringify([...named]));
-  check('exactly the hatched ones are named', named.size === 2, String(named.size));
+  check('two grown species are both named', named.has('fox') && named.has('cat'));
+  check('a hatched kid and an unhatched egg among them are not', !named.has('frog') && !named.has('inky'), JSON.stringify([...named]));
+  check('exactly the grown ones are named', named.size === 2, String(named.size));
 
   // The album is grouped by species and shows an unhatched egg's picture, so it reads
   // the same set: a row whose species is not named has to be labelled ??? too.
@@ -1124,9 +1131,13 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
 {
   const { LANGUAGES } = await import('../src/i18n/strings.js');
   for (const lang of LANGUAGES) {
-    const missing = SPECIES_IDS.filter((s) => !lang.strings[`about.${s}`] || !lang.strings[`species.${s}`]);
-    check(`${lang.id}: every pet has a name and a line about it`, missing.length === 0, JSON.stringify(missing));
+    const missing = SPECIES_IDS.filter((s) => !lang.strings[`about.${s}`]);
+    check(`${lang.id}: every pet has a line about it`, missing.length === 0, JSON.stringify(missing));
   }
+  // A pet's name is its name in every language: English, and no other table renames it.
+  check('every pet has an English name', SPECIES_IDS.every((s) => LANGUAGES[0].strings[`species.${s}`]));
+  check('and no other language translates it',
+    LANGUAGES.slice(1).every((l) => SPECIES_IDS.every((s) => !(`species.${s}` in l.strings))));
 }
 
 // ---- archived pets ----

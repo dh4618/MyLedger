@@ -390,11 +390,14 @@ active entry would miss the last and best of the four transitions.
 
 ### Not telling you what it is
 
+A pet's name is its name in every language: the Chinese strings leave `species.*` out, so
+the English name shows whatever the language.
+
 **Opening an egg does not tell you what it is.** The species is rolled and written down, but
-the name shows as `???` until one of that species has hatched: the name is the payoff for
-hatching, not for buying. One hatched fox names foxes for good, so a second fox egg has
-nothing left to hide. That rule is `knownSpecies()` in `src/game.js`, derived like everything
-else here — "has one of these ever hatched" is just "is any of them past the egg stage" — and
+the name shows as `???` until one of that species is **fully grown**: the name is the payoff
+for raising it, not for buying or hatching. One grown fox names foxes for good, so a second fox
+egg has nothing left to hide. That rule is `knownSpecies()` in `src/game.js`, derived like
+everything else here — "has one of these ever grown up" is just "is any of them an adult" — and
 the panel routes every name through one function, so the room, the collection, the album and
 the slot can't disagree about what you know.
 
