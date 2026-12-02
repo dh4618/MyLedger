@@ -913,6 +913,7 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
 .dt-raise-track { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 8px; }
 .dt-raise-fill { height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.3s ease; }
 .dt-raise-meta { font-size: 12px; color: var(--muted); margin-top: 5px; }
+.dt-raise-about { font-size: 12px; line-height: 1.4; color: var(--muted); margin-top: 4px; }
 
 /* Feed is the primary action in the panel — it is the only way anything grows — so it
    is the filled button and Put down is the quiet one beside it. */
@@ -1003,7 +1004,6 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
   100%   { transform: scale(1); opacity: 1; }
 }
 .dt-tada-name { margin-top: 2px; font-size: 16px; font-weight: 600; color: var(--ink); }
-.dt-tada-stage { margin-top: 1px; font-size: 13px; color: var(--muted); }
 
 /* The unopened egg reads as unknown rather than as one of the four. */
 .dt-mystery { opacity: 0.75; filter: grayscale(0.55); }
@@ -1779,7 +1779,6 @@ div.dt-creature-card { cursor: default; }
 .dt-tier { display: inline-flex; align-items: center; gap: 2px; vertical-align: middle; color: var(--muted); line-height: 1; }
 .dt-tier-rare, .dt-tier-legendary { color: var(--accent); }
 .dt-tier-name { margin-left: 5px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
-.dt-tada-card .dt-tier { margin-top: 6px; }
 
 /* ---- The daily quest ----
    The ring round the counter's star: a segment per task up to the last milestone. */
@@ -1891,7 +1890,6 @@ div.dt-creature-card { cursor: default; }
 .dt-reward-amount,
 .dt-tada-word,
 .dt-tada-name,
-.dt-tada-stage,
 .dt-stars-count,
 .dt-buy-btn,
 .dt-feed-btn,

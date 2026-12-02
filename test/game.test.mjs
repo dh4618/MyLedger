@@ -1120,6 +1120,15 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
   check('an empty gifts list is dropped', !('gifts' in normalizeGame({ gifts: [] })));
 }
 
+// ---- every pet has a line about it ----
+{
+  const { LANGUAGES } = await import('../src/i18n/strings.js');
+  for (const lang of LANGUAGES) {
+    const missing = SPECIES_IDS.filter((s) => !lang.strings[`about.${s}`] || !lang.strings[`species.${s}`]);
+    check(`${lang.id}: every pet has a name and a line about it`, missing.length === 0, JSON.stringify(missing));
+  }
+}
+
 // ---- archived pets ----
 //
 // Fox, Frog and Tabby Cat are archived: none is found any more, but one you have stays yours,

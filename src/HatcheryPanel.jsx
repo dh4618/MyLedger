@@ -337,6 +337,11 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
           <div className="dt-raise-body">
             <div className="dt-raise-name">{creatureName(active.species)} <TierBadge tier={activeTier} size={14} /></div>
             <div className="dt-raise-stage">{stageName(activeStage)}</div>
+            {/* A line about the pet, once it has hatched: an opened egg is not named yet, and
+                this would name it. A pet drawn without one simply has none. */}
+            {activeStage !== 'egg' && t(`about.${active.species}`) !== `about.${active.species}` && (
+              <div className="dt-raise-about">{t(`about.${active.species}`)}</div>
+            )}
             {step ? (
               <>
                 <div className="dt-raise-track">
@@ -536,9 +541,9 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
             <Pixel sprite={spriteFor(tada.species, tada.stage)} size={96} label={creatureName(tada.species)} />
           </div>
           <div className="dt-tada-word">{t('game.tada')}</div>
+          {/* Just the name: the moment is meeting it, not reading its stage or tier, which
+              the Feeding card and the collection already say. */}
           <div className="dt-tada-name">{creatureName(tada.species)}</div>
-          <TierBadge tier={tierOf(tada.species)} size={14} withName />
-          <div className="dt-tada-stage">{stageName(tada.stage)}</div>
         </div>
       </div>
     )}

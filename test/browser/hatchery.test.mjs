@@ -226,10 +226,11 @@ async function run() {
     const eat = async () => {
       await page.locator('.dt-feed-btn').click();
       await page.waitForTimeout(350);
+      // The ta-da names the pet and nothing else; the stage it reached is the Feeding card's.
       if (await page.locator('.dt-tada').count()) {
-        seenStages.push((await page.locator('.dt-tada-stage').innerText()).trim());
         await page.locator('.dt-tada').click();
         await page.waitForTimeout(250);
+        seenStages.push((await page.locator('.dt-raise-stage').innerText()).trim());
       }
     };
 
@@ -268,7 +269,8 @@ async function run() {
     const card = await page.locator('.dt-tada').innerText();
     check('it says ta-da', /Ta-da/.test(card), card);
     check('it names the creature', /Frog/.test(card), card);
-    check('and says what it has become', /Young adult/.test(card), card);
+    check('and nothing else: no stage', !/Young adult|Kid|Adult/.test(card), card);
+    check('and no tier', !/Common|Rare|Legendary/.test(card) && await page.locator('.dt-tada .dt-tier').count() === 0, card);
     check('it draws the new stage, in pixels',
       await page.locator('.dt-tada rect').count() > 20, String(await page.locator('.dt-tada rect').count()));
     check('with sparks', await page.locator('.dt-tada-spark').count() === 8);
@@ -279,6 +281,33 @@ async function run() {
     await page.waitForTimeout(200);
     check('a tap dismisses it', await page.locator('.dt-tada').count() === 0);
     check('and it does not come back on its own', await page.locator('.dt-tada').count() === 0);
+    check('no errors', errors.length === 0, errors.join(' | '));
+    await browser.close();
+  }
+
+  // ---- a line about the pet, under Feeding ----
+  {
+    const base = { baseline: 0, spent: 0, eggs: [{ id: 'e1', species: 'ember', progress: 0 }],
+      creatures: [{ id: 'c1', species: 'pebble', progress: KID_AT }], activeId: 'c1' };
+    const { browser, page, errors } = await launch({ seed: seed(base) });
+    await openHatchery(page);
+    check('a hatched pet says something about itself',
+      (await page.locator('.dt-raise-about').innerText()).trim() === 'Small and steady. Never rushes, never gives up.',
+      await page.locator('.dt-raise-about').innerText().catch(() => 'none'));
+    await page.locator('.dt-creature-card').nth(1).click();
+    await page.waitForTimeout(200);
+    check('an egg does not: it would give the pet away', await page.locator('.dt-raise-about').count() === 0);
+    check('nor is it named yet', !/Ember|flames/.test(await page.locator('.dt-raise-card').innerText()));
+    check('no errors', errors.length === 0, errors.join(' | '));
+    await browser.close();
+  }
+  {
+    const base = { baseline: 0, spent: 0, eggs: [], creatures: [{ id: 'c1', species: 'ember', progress: KID_AT }], activeId: 'c1' };
+    const { browser, page, errors } = await launch({ seed: seed(base), lang: 'zh-CN' });
+    await openHatchery(page);
+    check('an achievement pet keeps its hint, in Chinese too',
+      (await page.locator('.dt-raise-about').innerText()).trim() === '这只伙伴喜欢火焰！',
+      await page.locator('.dt-raise-about').innerText().catch(() => 'none'));
     check('no errors', errors.length === 0, errors.join(' | '));
     await browser.close();
   }
