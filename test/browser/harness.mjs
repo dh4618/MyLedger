@@ -133,7 +133,8 @@ export async function mockSupabase(ctx, kv, { hold = 0 } = {}) {
 export const signIn = (page, { lang = 'en', local = {} } = {}) => page.addInitScript(([user, key, langId, localEntries]) => {
   const session = {
     access_token: 't', refresh_token: 'r', token_type: 'bearer',
-    expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+    // A year, not an hour: a suite may open the app later in the day (launch's `time`).
+    expires_in: 31536000, expires_at: Math.floor(Date.now() / 1000) + 31536000,
     user: { id: user, email: 'test@example.com', aud: 'authenticated', role: 'authenticated' },
   };
   localStorage.setItem(key, JSON.stringify(session));
@@ -149,7 +150,7 @@ export const signIn = (page, { lang = 'en', local = {} } = {}) => page.addInitSc
 // a hand-copied mock backend, and one copy drifted and crashed on a single-row upsert.
 export async function launch({
   seed = {}, lang = 'en', local = {}, hold = 0, reducedMotion = false, rewards = 'auto',
-  viewport = { width: 402, height: 874 },
+  viewport = { width: 402, height: 874 }, time = null,
 } = {}) {
   await serve();
   const browser = await newBrowser();
@@ -170,6 +171,12 @@ export async function launch({
   page.on('console', (m) => { if (m.type() === 'error' && !noise.test(m.text())) errors.push(m.text()); });
 
   await signIn(page, { lang, local });
+  // A time of day to open at (`time`, a Date), for what follows the clock: the theme with
+  // the time of day, pets asleep. Set before the page loads, and left running.
+  if (time) {
+    await page.clock.install({ time });
+    await page.clock.resume();
+  }
   await page.goto(BASE);
   // With `hold` the caller wants the loading screen, so waiting for the app would wait
   // it out. They wait for what they came for themselves.
@@ -178,8 +185,10 @@ export async function launch({
   return { browser, ctx, page, kv, errors };
 }
 
+// Settings, then its Preferences page, where the themes and the other switches are.
 export const openAppearance = async (page) => {
   await page.locator('.dt-settings-btn').first().click();
+  await page.locator('.dt-setting-row[data-setting="preferences"]').click();
   await page.waitForSelector('.dt-theme-grid');
 };
 

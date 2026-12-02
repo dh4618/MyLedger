@@ -98,7 +98,7 @@ async function run() {
     check('it runs the full width of the screen', L.room.w === 402, JSON.stringify(L.room));
     check('the wallpaper tiles rather than stretching', /repeat-x/.test(L.repeat), L.repeat);
     check('one tile wide, full height', L.tileSize === `${32 * L.scale}px 100%`, L.tileSize);
-    check('the wallpaper is the default wall', L.tile === 'rose-pine-dawn', L.tile);
+    check('the wallpaper is the default wall', L.tile === 'light', L.tile);
 
     // Each piece is drawn where the catalogue says, at the size the catalogue says.
     // The numbers come from items.js rather than from here, so the one place a piece
@@ -1003,7 +1003,7 @@ async function run() {
   // ---- a theme swaps the wallpaper and nothing else ----
   {
     const paint = {};
-    for (const theme of ['rose-pine-dawn', 'wa-iro', 'dracula', 'swiss']) {
+    for (const theme of ['light', 'dark']) {
       const { browser, page, errors } = await launch({ seed: { ...seed(mixed), theme } });
       await openPet(page);
       paint[theme] = await page.locator('.dt-room').evaluate((room) => ({
@@ -1015,7 +1015,7 @@ async function run() {
       await browser.close();
     }
     const tiles = Object.values(paint).map((p) => p.tile);
-    check('all four themes paper the room differently', new Set(tiles).size === 4,
+    check('both themes paper the room differently', new Set(tiles).size === 2,
       JSON.stringify(tiles.map((t) => t.slice(-28))));
     // The nest, the carpet and the shadow are the same in every room: a theme is a
     // wallpaper swap and nothing more.
@@ -1055,7 +1055,7 @@ async function run() {
 
   // ---- zh and narrow screens ----
   {
-    const { browser, page, errors } = await launch({ seed: { ...seed(mixed), theme: 'dracula' }, lang: 'zh-CN' });
+    const { browser, page, errors } = await launch({ seed: { ...seed(mixed), theme: 'dark' }, lang: 'zh-CN' });
     await openPet(page);
     const text = await page.locator('.dt-room').innerText();
     check('zh: the room has no captions either', text.trim() === '', text);

@@ -24,14 +24,16 @@ import { storage } from './storage';
 //                 has already happened
 //   apply     — side effects for a value (set an attribute, a meta tag, …). Also
 //               responsible for nothing else; the hook handles localStorage.
-export function usePersistedPreference({ localKey, kvKey, isValid, fallback, readInitial, apply }) {
+//   normalize — optional; turns a value saved by an older version into today's (a theme
+//               that no longer exists into the one that replaced it), wherever it is read
+export function usePersistedPreference({ localKey, kvKey, isValid, fallback, readInitial, apply, normalize = (v) => v }) {
   const initial = () => {
     if (readInitial) {
-      const applied = readInitial();
+      const applied = normalize(readInitial());
       if (isValid(applied)) return applied;
     }
     try {
-      const saved = window.localStorage.getItem(localKey);
+      const saved = normalize(window.localStorage.getItem(localKey));
       if (isValid(saved)) return saved;
     } catch (e) {
       // Storage can be unavailable in private browsing; the fallback is fine.
@@ -81,7 +83,10 @@ export function usePersistedPreference({ localKey, kvKey, isValid, fallback, rea
       try {
         const row = await storage.get(kvKey);
         if (cancelled) return;
-        const remote = row && row.value;
+        const raw = row && row.value;
+        const remote = normalize(raw);
+        // Carried over from an older version: write today's value back once.
+        if (isValid(remote) && remote !== raw) await storage.set(kvKey, remote);
         if (isValid(remote)) {
           if (remote !== valueRef.current) {
             setValueState(remote);

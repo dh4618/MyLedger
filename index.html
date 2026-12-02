@@ -14,7 +14,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Hatchery" />
-    <meta name="theme-color" content="#FAF4ED" />
+    <meta name="theme-color" content="#FFFFFF" />
 
     <script>
       // Applies the saved theme before React boots, so the app opens in the right
@@ -26,18 +26,20 @@
       // clock stays legible against each palette.
       (function () {
         var THEMES = {
-          'rose-pine-dawn': ['#FAF4ED', 'default'],
-          'wa-iro':         ['#F3EEE1', 'default'],
-          'dracula':        ['#282A36', 'black'],
-          'swiss':          ['#FFFFFF', 'default']
+          'light': ['#FFFFFF', 'default'],
+          'dark':  ['#282A36', 'black']
         };
-        // A saved value from before colours and mascots were separate settings
-        // (sprout, mochi, …) is not in this map, so it falls through to the
-        // default — which is what we want it to do.
-        var id = 'rose-pine-dawn';
+        // A theme saved before there were two carries over (normalizeThemeId in
+        // src/themes.js): Dracula as dark, anything else as light. With "switch with
+        // the time of day" on, the clock decides: light from 7 until 19.
+        var id = 'light';
         try {
           var saved = localStorage.getItem('ledger-theme');
-          if (saved && THEMES[saved]) id = saved;
+          if (saved) id = THEMES[saved] ? saved : (saved === 'dracula' ? 'dark' : 'light');
+          if (localStorage.getItem('ledger-theme-by-time') === 'on') {
+            var h = new Date().getHours();
+            id = h >= 7 && h < 19 ? 'light' : 'dark';
+          }
         } catch (e) {
           // Storage disabled (private browsing); the default is fine.
         }

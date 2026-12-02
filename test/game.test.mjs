@@ -8,14 +8,14 @@ import {
   QUEST, QUEST_MAX, questDay, pendingRewards, claimReward, questStars, startQuest,
   BONUS_STARS, bonusState, claimBonus,
   ACHIEVEMENTS, STREAK_EGGS, PROJECT_TASKS, DAILY_RUN, achievementFacts, earnedAchievements, giftsWaiting, acceptGift,
-  undiscovered, storePets,
+  undiscovered, storePets, isAsleep, SLEEP_HOURS,
   TIERS, TIER_WEIGHT, TIER_STEPS, RARE_AFTER_ADULTS, tierOf, unlocks, eggPool, eggsWaiting, eggBlock,
 } from '../src/game.js';
 import { withTick, withoutTask } from '../src/tasks.js';
 // The catalogue is pure on purpose — this suite reads it in plain node, which is why
 // the art lives in src/room.js and the numbers do not.
 import { ITEMS, SLOTS, FOR_SALE, LAYER, ROOM, itemById, defaultIn, itemsIn, clutchSpots, playArea, spreadOut, lanesFor, WALK_SWAY } from '../src/items.js';
-import { SPECIES_TIERS, SPECIES_ARCHIVED, SPECIES_FROM, SPRITES, SPECIES_IDS, STAGES, PIXEL_ALPHABET, hasAltFrame, spriteFor, MYSTERY_EGG, headAnchor, contentBox } from '../src/pixels.js';
+import { SPECIES_TIERS, SPECIES_ARCHIVED, SPECIES_FROM, SPECIES_NOCTURNAL, SPRITES, SPECIES_IDS, STAGES, PIXEL_ALPHABET, hasAltFrame, spriteFor, MYSTERY_EGG, headAnchor, contentBox } from '../src/pixels.js';
 
 // Boundaries come from STAGE_AT, never from literals: what these assert is "one below a
 // threshold is still the earlier stage, the threshold itself is the later one", and that
@@ -1138,6 +1138,18 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
   check('every pet has an English name', SPECIES_IDS.every((s) => LANGUAGES[0].strings[`species.${s}`]));
   check('and no other language translates it',
     LANGUAGES.slice(1).every((l) => SPECIES_IDS.every((s) => !(`species.${s}` in l.strings))));
+}
+
+// ---- asleep ----
+{
+  check('daytime pets sleep 21 to 7, nocturnal ones 9 to 17',
+    JSON.stringify(SLEEP_HOURS) === JSON.stringify({ day: [21, 7], nocturnal: [9, 17] }));
+  check('Moonmoth is nocturnal', JSON.stringify(SPECIES_NOCTURNAL) === '["moonmoth"]');
+  check('a daytime pet sleeps through the night', [21, 23, 0, 6].every((h) => isAsleep('dumpling', 'kid', h)));
+  check('and is up by day', [7, 12, 20].every((h) => !isAsleep('dumpling', 'kid', h)));
+  check('a nocturnal one sleeps by day', [9, 12, 16].every((h) => isAsleep('moonmoth', 'adult', h)));
+  check('and is up at night', [8, 17, 23, 2].every((h) => !isAsleep('moonmoth', 'adult', h)));
+  check('an egg never sleeps', !isAsleep('dumpling', 'egg', 23) && !isAsleep(null, 'adult', 23));
 }
 
 // ---- archived pets ----

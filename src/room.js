@@ -22,25 +22,25 @@ import { roomOf } from './game';
 import { PICTURES } from './artPictures';
 
 // One tile per colour theme, for the wallpaper that follows the theme, by theme id: the
-// picture is room_tile_<theme>, with the id's hyphens as underscores. A bought wallpaper
+// tiles drawn for Swiss and Dracula, which Light and Dark grew from. A bought wallpaper
 // would bring a single picture and sit in ROOM_ART like everything else.
-const tileOf = (themeId) => PICTURES[`room_tile_${String(themeId).replace(/-/g, '_')}`];
-export const ROOM_TILES = Object.fromEntries(
-  ['rose-pine-dawn', 'wa-iro', 'dracula', 'swiss'].map((id) => [id, tileOf(id)]),
-);
+export const ROOM_TILES = {
+  light: PICTURES.room_tile_swiss,
+  dark: PICTURES.room_tile_dracula,
+};
 
 // Every picture, by the name items.js refers to it by.
 export const ROOM_ART = PICTURES;
 
-const FALLBACK_TILE = ROOM_TILES['rose-pine-dawn'];
+const FALLBACK_TILE = ROOM_TILES.light;
 
 // Which picture papers the wall, by name. The name rides along with the picture
 // because the picture alone cannot say: in a build every one of these is inlined as an
 // anonymous data URI, and a room of ten of them is unreadable in a debugger.
 const tileNameFor = (item, themeId) => {
-  if (!item) return 'rose-pine-dawn';
-  if (item.themed) return ROOM_TILES[themeId] ? themeId : 'rose-pine-dawn';
-  return ROOM_ART[item.art] ? item.art : 'rose-pine-dawn';
+  if (!item) return 'light';
+  if (item.themed) return ROOM_TILES[themeId] ? themeId : 'light';
+  return ROOM_ART[item.art] ? item.art : 'light';
 };
 const tileFor = (item, themeId) => {
   const name = tileNameFor(item, themeId);

@@ -199,7 +199,7 @@ async function run() {
 
   // ---- layout and i18n ----
   {
-    for (const [lang, theme] of [['en', 'rose-pine-dawn'], ['zh-CN', 'dracula']]) {
+    for (const [lang, theme] of [['en', 'light'], ['zh-CN', 'dark']]) {
       const { browser, page, errors } = await launch({ rewards: 'manual', seed: { ...seed(), theme }, lang });
       check(`${lang}/${theme}: the counter renders`, await counter(page).isVisible());
       for (const w of [402, 440]) {
