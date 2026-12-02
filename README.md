@@ -344,8 +344,9 @@ The picker's preview cards carry `data-theme` on themselves, so each paints stra
 ## Hatchery
 
 The **Pet** tab. Completing a task earns a **star**; stars buy a **mystery egg** and the
-food that grows it; opening the egg settles which of four creatures — Fox, Frog, Tabby Cat
-or Inky — is inside.
+food that grows it; opening the egg settles which creature is inside — Dumpling, Cloudlet,
+Pebble, Sprig, Puddi or Inky. Ember and Moonmoth come from hidden achievements instead, and
+Fox, Frog and Tabby Cat are archived (below).
 
 ### Feeding
 
@@ -402,9 +403,9 @@ the slot can't disagree about what you know.
 Every pet is **Common**, **Rare** or **Legendary** (普通 / 稀有 / 传说), shown as one, two or
 three sparkles beside it in the collection, the album, the feeding card and on the hatch
 card, which also says the word. The tier is set beside the drawings, in the Hatchery-iOS
-repository's `art/creatures/animations.json` — `{ "id": "fox", "tier": "common" }` — and
+repository's `art/creatures/animations.json` — `{ "id": "dumpling", "tier": "common" }` — and
 comes through `make-sprites.py --web` as `SPECIES_TIERS` in `src/creatureArt.js`. A pet with
-no tier is Common. All four pets are Common for now.
+no tier is Common. Cloudlet is Rare; every other pet is Common for now.
 
 Rarer pets are **earned rather than lucky**:
 
@@ -459,8 +460,20 @@ arrives as an egg of its own the first time that achievement is met. Nothing lis
   Tapping one shows ??? and a hint: the achievement's (`hint.<id>` in the strings, e.g. *This
   pet likes flames!*), or *Might be in a mystery egg*.
 
-The browser suites stand in a `from` map of their own on the dev server
-(`launch({ from })`), since the drawn pets all come from store eggs.
+Today Ember comes from `streak-5` (*This pet likes flames!*) and Moonmoth from `daily-30`.
+
+### Archived pets
+
+A pet can be **archived**: `"archived": true` beside its tier in `animations.json`, carried
+into `SPECIES_ARCHIVED`. An archived pet is never found again — no store egg holds it
+(`storePets`) and it is not among the greyed-out pets (`undiscovered`) — but one you already
+have stays yours: drawn, named, growing and in the album as ever, which is why its drawings
+stay in `art/`. An archived pet cannot also come from an achievement. Fox, Frog and Tabby Cat
+are archived.
+
+The list of pets, and its order in the collection and the album, is the order of
+`animations.json`. A pet drawn floating — Cloudlet — carries `"floats": true`, which lets its
+drawings leave the canvas's bottom row empty.
 
 ### The room
 

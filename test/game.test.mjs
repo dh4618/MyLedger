@@ -15,7 +15,7 @@ import { withTick, withoutTask } from '../src/tasks.js';
 // The catalogue is pure on purpose — this suite reads it in plain node, which is why
 // the art lives in src/room.js and the numbers do not.
 import { ITEMS, SLOTS, FOR_SALE, LAYER, ROOM, itemById, defaultIn, itemsIn, clutchSpots, playArea, spreadOut, lanesFor, WALK_SWAY } from '../src/items.js';
-import { SPECIES_TIERS, SPRITES, SPECIES_IDS, STAGES, PIXEL_ALPHABET, hasAltFrame, spriteFor, MYSTERY_EGG, headAnchor, contentBox } from '../src/pixels.js';
+import { SPECIES_TIERS, SPECIES_ARCHIVED, SPECIES_FROM, SPRITES, SPECIES_IDS, STAGES, PIXEL_ALPHABET, hasAltFrame, spriteFor, MYSTERY_EGG, headAnchor, contentBox } from '../src/pixels.js';
 
 // Boundaries come from STAGE_AT, never from literals: what these assert is "one below a
 // threshold is still the earlier stage, the threshold itself is the later one", and that
@@ -455,7 +455,7 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
     { id: 'c1', species: 'inky', progress: KID_AT }, { id: 'c2', species: 'fox', progress: EGG_AT },
   ] };
   check('species appear in sprite-sheet order, not creature order',
-    JSON.stringify(album(mixed).map((r) => r.species)) === JSON.stringify(['fox', 'inky']),
+    JSON.stringify(album(mixed).map((r) => r.species)) === JSON.stringify(['inky', 'fox']),
     JSON.stringify(album(mixed).map((r) => r.species)));
 
   check('hasPicture agrees with the album', hasPicture(young, 'frog', 'kid') && !hasPicture(young, 'frog', 'adult'));
@@ -580,10 +580,12 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
 // Cheap to check and easy to get wrong when the set is regenerated from PNGs: a
 // missing frame, a stray canvas size, a palette index with no colour behind it.
 {
-  check('four species', SPECIES_IDS.length === 4, JSON.stringify(SPECIES_IDS));
+  check('eleven species, in the order the art lists them', JSON.stringify(SPECIES_IDS) === JSON.stringify(
+    ['dumpling', 'cloudlet', 'pebble', 'ember', 'sprig', 'moonmoth', 'puddi', 'inky', 'fox', 'frog', 'cat']),
+    JSON.stringify(SPECIES_IDS));
   const every = [];
   SPECIES_IDS.forEach((sp) => STAGES.forEach((st) => every.push([sp, st, SPRITES[sp][st]])));
-  check('sixteen sprites, one per species and stage', every.length === 16 && every.every(([, , s]) => !!s));
+  check('forty-four sprites, one per species and stage', every.length === 44 && every.every(([, , s]) => !!s));
 
   check('every sprite is the same canvas', every.every(([, , s]) => s.w === 24 && s.h === 24),
     JSON.stringify(every.filter(([, , s]) => s.w !== 24 || s.h !== 24).map(([a, b]) => a + '/' + b)));
@@ -618,8 +620,13 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
     JSON.stringify(every.flatMap(([, , s]) => s.palette.filter((c) => !/^#[0-9A-F]{6}$/.test(c)))));
 
   // Bottom-aligned is what puts a creature's feet on the floor whatever shape it is.
-  const standsOnTheFloor = ([, , s]) => s.rows[s.h - 1].includes('0') || /[^.]/.test(s.rows[s.h - 1]);
-  check('every creature stands on the last row of its canvas', every.every(standsOnTheFloor),
+  // Except a pet the art says floats (Cloudlet), which is drawn a pixel or so up on purpose.
+  const SPECIES_FLOATS = ['cloudlet']; // "floats": true in art/creatures/animations.json
+  const standsOnTheFloor = ([sp, , s]) => SPECIES_FLOATS.includes(sp)
+    || s.rows[s.h - 1].includes('0') || /[^.]/.test(s.rows[s.h - 1]);
+  check('and it really is off the floor somewhere',
+    every.some(([sp, , s]) => sp === 'cloudlet' && !/[^.]/.test(s.rows[s.h - 1])));
+  check('every other creature stands on the last row of its canvas', every.every(standsOnTheFloor),
     JSON.stringify(every.filter((e) => !standsOnTheFloor(e)).map(([a, b]) => a + '/' + b)));
 
   // ---- where a heart goes ----
@@ -633,7 +640,7 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
     cat: { egg: [8, 12], kid: [6, 11], young: [4, 11], adult: [0, 12] },
     inky: { egg: [8, 12], kid: [11, 12], young: [8, 12], adult: [5, 12] },
   };
-  const wrong = every.filter(([s, st, sprite]) => {
+  const wrong = every.filter(([s]) => WAS[s]).filter(([s, st, sprite]) => {
     const { x, y } = headAnchor(sprite);
     const [wasY, wasX] = WAS[s][st];
     return x !== wasX || y !== wasY;
@@ -927,17 +934,19 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
 
 // ---- rarity ----
 //
-// The shipped art has every pet Common for now, so these pass a tier map of their own:
-// two commons, a rare and a legendary, in the album's order.
+// These pass maps of their own, so the shipped tiers can change without them: two commons,
+// a rare and a legendary, in the album's order. F leaves the store just those four, by
+// giving every other store pet an achievement to come from.
 {
-  const T = { fox: 'common', frog: 'common', cat: 'rare', inky: 'legendary' };
+  const T = { dumpling: 'common', pebble: 'common', cloudlet: 'rare', inky: 'legendary' };
+  const F = { ember: 'streak-5', moonmoth: 'daily-30', sprig: 'streak-10', puddi: 'project' };
   const RICH = 1000;
   const grownAt = (tier) => { let p = 0; while (nextStage(p, tier)) p += 1; return p; };
   const adult = (id, species) => ({ id, species, progress: grownAt(T[species]) });
 
   check('every shipped pet has a tier', SPECIES_IDS.every((s) => TIERS.includes(SPECIES_TIERS[s])));
-  check('a pet with no tier is common', tierOf('fox', {}) === 'common' && tierOf('fox', { fox: 'mythic' }) === 'common');
-  check('a tier is read from the map', tierOf('cat', T) === 'rare' && tierOf('inky', T) === 'legendary');
+  check('a pet with no tier is common', tierOf('dumpling', {}) === 'common' && tierOf('dumpling', { dumpling: 'mythic' }) === 'common');
+  check('a tier is read from the map', tierOf('cloudlet', T) === 'rare' && tierOf('inky', T) === 'legendary');
   check('an unopened egg has no tier', tierOf(null, T) === 'common');
 
   // Growth by tier: each tier's stages are its own steps, added up.
@@ -953,20 +962,20 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
   let g = { ...emptyGame(), baseline: 0 };
   const open0 = unlocks(g, T);
   check('a new game finds commons only', open0.common && !open0.rare && !open0.legendary && open0.adults === 0);
-  check('the pool is the commons, in album order', JSON.stringify(eggPool(g, T)) === '["fox","frog"]');
-  check('two eggs are waiting for them', eggsWaiting(g, T) === 2 && eggBlock(g, T) === null);
+  check('the pool is the commons, in album order', JSON.stringify(eggPool(g, T, F)) === '["dumpling","pebble"]');
+  check('two eggs are waiting for them', eggsWaiting(g, T, F) === 2 && eggBlock(g, T, F) === null);
 
-  g = buyEgg(g, RICH, 'e1', T); g = buyEgg(g, RICH, 'e2', T);
+  g = buyEgg(g, RICH, 'e1', T, F); g = buyEgg(g, RICH, 'e2', T, F);
   check('two eggs bought', !!g && g.eggs.length === 2);
-  check('a third has no new pet to hold, so is not sold', buyEgg(g, RICH, 'e3', T) === null && eggsWaiting(g, T) === 0);
-  check('and the store hears why: the eggs hold them', eggBlock(g, T)?.reason === 'held');
+  check('a third has no new pet to hold, so is not sold', buyEgg(g, RICH, 'e3', T, F) === null && eggsWaiting(g, T, F) === 0);
+  check('and the store hears why: the eggs hold them', eggBlock(g, T, F)?.reason === 'held');
 
-  g = openEgg(g, 'e1', 0, T);
-  check('the first roll is the first pet', g.eggs[0].species === 'fox');
-  g = openEgg(g, 'e2', 0, T);
-  check('an egg never holds a pet you have', g.eggs[1].species === 'frog');
+  g = openEgg(g, 'e1', 0, T, F);
+  check('the first roll is the first pet', g.eggs[0].species === 'dumpling');
+  g = openEgg(g, 'e2', 0, T, F);
+  check('an egg never holds a pet you have', g.eggs[1].species === 'pebble');
   check('with every common found, rare waits on two adults',
-    JSON.stringify(eggBlock(g, T)) === JSON.stringify({ reason: 'rare', need: RARE_AFTER_ADULTS }));
+    JSON.stringify(eggBlock(g, T, F)) === JSON.stringify({ reason: 'rare', need: RARE_AFTER_ADULTS }));
 
   const rows = collection(g, T);
   check('collection rows carry their tier', rows.every((r) => r.tier === 'common'));
@@ -980,52 +989,53 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
     return h;
   };
   g = raise(g, 'e1');
-  check('one adult: one more to go', JSON.stringify(eggBlock(g, T)) === JSON.stringify({ reason: 'rare', need: 1 }));
+  check('one adult: one more to go', JSON.stringify(eggBlock(g, T, F)) === JSON.stringify({ reason: 'rare', need: 1 }));
   g = raise(g, 'e2');
   check('two adults unlock rare', unlocks(g, T).rare && !unlocks(g, T).legendary);
-  check('the rare pet is the pool', JSON.stringify(eggPool(g, T)) === '["cat"]' && eggsWaiting(g, T) === 1);
+  check('the rare pet is the pool', JSON.stringify(eggPool(g, T, F)) === '["cloudlet"]' && eggsWaiting(g, T, F) === 1);
 
-  g = buyEgg(g, RICH, 'e3', T);
+  g = buyEgg(g, RICH, 'e3', T, F);
   check('an egg for it is sold', !!g);
-  g = openEgg(g, 'e3', 12345, T);
-  check('and holds it', g.eggs.find((e) => e.id === 'e3').species === 'cat');
-  check('legendary waits on a rare adult', eggBlock(g, T)?.reason === 'legendary');
+  g = openEgg(g, 'e3', 12345, T, F);
+  check('and holds it', g.eggs.find((e) => e.id === 'e3').species === 'cloudlet');
+  check('legendary waits on a rare adult', eggBlock(g, T, F)?.reason === 'legendary');
   g = raise(g, 'e3');
-  check('a rare adult unlocks legendary', unlocks(g, T).legendary && JSON.stringify(eggPool(g, T)) === '["inky"]');
-  g = openEgg(buyEgg(g, RICH, 'e4', T), 'e4', 3, T);
+  check('a rare adult unlocks legendary', unlocks(g, T).legendary && JSON.stringify(eggPool(g, T, F)) === '["inky"]');
+  g = openEgg(buyEgg(g, RICH, 'e4', T, F), 'e4', 3, T, F);
   check('the legendary pet comes out of the next egg', g.eggs.find((e) => e.id === 'e4').species === 'inky');
-  check('with every pet found, there is nothing left', eggBlock(g, T)?.reason === 'all' && buyEgg(g, RICH, 'e5', T) === null);
+  check('with every pet found, there is nothing left', eggBlock(g, T, F)?.reason === 'all' && buyEgg(g, RICH, 'e5', T, F) === null);
 
-  // Weighted, each pet on its own: fox 0–5, frog 6–11, cat 12–14, then round again.
+  // Weighted, each pet on its own: dumpling 0–5, cloudlet 6–8, pebble 9–14, then round again.
   const both = { ...emptyGame(), baseline: 0, creatures: [adult('a', 'inky'), adult('b', 'inky')], eggs: [{ id: 'e', species: null, progress: 0 }] };
-  check('the pool for a weighted roll', JSON.stringify(eggPool(both, T)) === '["fox","frog","cat"]');
-  const rolled = (pick) => openEgg(both, 'e', pick, T).eggs[0].species;
+  check('the pool for a weighted roll', JSON.stringify(eggPool(both, T, F)) === '["dumpling","cloudlet","pebble"]');
+  const rolled = (pick) => openEgg(both, 'e', pick, T, F).eggs[0].species;
   check('weights are per pet', TIER_WEIGHT.common === 6 && TIER_WEIGHT.rare === 3 && TIER_WEIGHT.legendary === 1);
-  check('rolls 0 and 5 are the fox', rolled(0) === 'fox' && rolled(5) === 'fox');
-  check('rolls 6 and 11 are the frog', rolled(6) === 'frog' && rolled(11) === 'frog');
-  check('rolls 12 and 14 are the cat', rolled(12) === 'cat' && rolled(14) === 'cat');
-  check('roll 15 comes round to the fox', rolled(15) === 'fox');
-  check('a negative or fractional roll still opens', rolled(-7.9) === 'frog');
+  check('rolls 0 and 5 are the dumpling', rolled(0) === 'dumpling' && rolled(5) === 'dumpling');
+  check('rolls 6 and 8 are the cloudlet', rolled(6) === 'cloudlet' && rolled(8) === 'cloudlet');
+  check('rolls 9 and 14 are the pebble', rolled(9) === 'pebble' && rolled(14) === 'pebble');
+  check('roll 15 comes round to the dumpling', rolled(15) === 'dumpling');
+  check('a negative or fractional roll still opens', rolled(-7.9) === 'cloudlet');
 
   // Eggs bought before rarity: more unopened eggs than new pets. They still open.
   const old = { ...emptyGame(), baseline: 0, eggs: ['a', 'b', 'c'].map((id) => ({ id, species: null, progress: 0 })) };
-  let o = openEgg(old, 'a', 0, T); o = openEgg(o, 'b', 0, T); o = openEgg(o, 'c', 0, T);
-  check('an old egg past the pool opens into a pet you lack', JSON.stringify(o.eggs.map((e) => e.species)) === '["fox","frog","cat"]');
+  let o = openEgg(old, 'a', 0, T, F); o = openEgg(o, 'b', 0, T, F); o = openEgg(o, 'c', 0, T, F);
+  check('an old egg past the pool opens into a pet you lack', JSON.stringify(o.eggs.map((e) => e.species)) === '["dumpling","pebble","cloudlet"]');
   const full = { ...emptyGame(), baseline: 0, creatures: SPECIES_IDS.map((s, i) => adult(`c${i}`, s)), eggs: [{ id: 'z', species: null, progress: 0 }] };
-  check('and with nothing left, into any pet', SPECIES_IDS.includes(openEgg(full, 'z', 1, T).eggs[0].species));
-  check('repeats you already had count as found', eggBlock({ ...full, eggs: [] }, T)?.reason === 'all');
+  check('and with nothing left, into any pet', SPECIES_IDS.includes(openEgg(full, 'z', 1, T, F).eggs[0].species));
+  check('repeats you already had count as found', eggBlock({ ...full, eggs: [] }, T, F)?.reason === 'all');
 
   // Rarer pets take more meals; feeding stops at the tier's own end.
-  check('a grown pet is not fed', feed({ ...emptyGame(), baseline: 0, creatures: [adult('c', 'cat')] }, RICH, 'c', T) === null);
-  check('the album carries the tier', album({ ...emptyGame(), creatures: [adult('c', 'fox')] })[0].tier === 'common');
+  check('a grown pet is not fed', feed({ ...emptyGame(), baseline: 0, creatures: [adult('c', 'cloudlet')] }, RICH, 'c', T) === null);
+  check('the album carries the tier', album({ ...emptyGame(), creatures: [adult('c', 'dumpling')] })[0].tier === 'common');
 }
 
 // ---- hidden achievements ----
 //
-// The shipped pets all come from store eggs, so these pass a `from` map of their own: the cat
-// comes from a 5-day streak and Inky from 30 days running of an every-day task.
+// These pass a `from` map of their own, the same as the shipped one today — Ember from a
+// 5-day streak, Moonmoth from 30 days running of an every-day task — so that retuning the art
+// does not rewrite them.
 {
-  const FROM = { cat: 'streak-5', inky: 'daily-30' };
+  const FROM = { ember: 'streak-5', moonmoth: 'daily-30' };
   const T = '2026-12-01';
   const ago = (n) => { const d = new Date(Date.UTC(2026, 11, 1 - n)); return d.toISOString().slice(0, 10); };
   // `n` days running ending `end` days ago, a task ticked on each.
@@ -1073,36 +1083,68 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
   // Eggs: once each, only with a pet drawn for it, and only with room on the shelf.
   const facts = achievementFacts({ days: run(12), today: T });
   let g = { ...emptyGame(), baseline: 0 };
-  check('the cat\'s egg waits; streak-10 has no pet', JSON.stringify(giftsWaiting(g, facts, FROM)) === '[{"id":"streak-5","species":"cat"}]');
+  check('Ember\'s egg waits; streak-10 has no pet', JSON.stringify(giftsWaiting(g, facts, FROM)) === '[{"id":"streak-5","species":"ember"}]');
   check('nothing waits without a pet from it', giftsWaiting(g, facts, {}).length === 0);
   g = acceptGift(g, 'streak-5', 'gift1', facts, FROM);
-  check('taking it in adds an opened egg of the cat', !!g && JSON.stringify(g.eggs) === '[{"id":"gift1","species":"cat","progress":0}]');
+  check('taking it in adds an opened egg of Ember', !!g && JSON.stringify(g.eggs) === '[{"id":"gift1","species":"ember","progress":0}]');
   check('and writes the achievement down', JSON.stringify(g.gifts) === '["streak-5"]');
   check('so it never pays again', giftsWaiting(g, facts, FROM).length === 0 && acceptGift(g, 'streak-5', 'gift2', facts, FROM) === null);
   check('an achievement not met gives nothing', acceptGift({ ...emptyGame() }, 'daily-30', 'z', facts, FROM) === null);
-  const full = { ...emptyGame(), baseline: 0, eggs: ['a', 'b', 'c'].map((id) => ({ id, species: 'fox', progress: 0 })) };
+  const full = { ...emptyGame(), baseline: 0, eggs: ['a', 'b', 'c'].map((id) => ({ id, species: 'dumpling', progress: 0 })) };
   check('a full shelf leaves it on the doorstep', acceptGift(full, 'streak-5', 'g', facts, FROM) === null
     && giftsWaiting(full, facts, FROM).length === 1);
   check('a space lets it in', !!acceptGift({ ...full, eggs: full.eggs.slice(1) }, 'streak-5', 'g', facts, FROM));
 
   // Achievement pets never come out of a store egg.
-  check('the store\'s pets leave them out', JSON.stringify(storePets(FROM)) === '["fox","frog"]');
-  check('so does the egg pool', JSON.stringify(eggPool({ ...emptyGame(), baseline: 0 }, {}, FROM)) === '["fox","frog"]');
-  const both = { ...emptyGame(), baseline: 0, creatures: [{ id: 'a', species: 'fox', progress: 0 }, { id: 'b', species: 'frog', progress: 0 }] };
+  const STORE = '["dumpling","cloudlet","pebble","sprig","puddi","inky"]';
+  check('the store\'s pets leave them out', JSON.stringify(storePets(FROM)) === STORE, JSON.stringify(storePets(FROM)));
+  check('so does the egg pool', JSON.stringify(eggPool({ ...emptyGame(), baseline: 0 }, {}, FROM)) === STORE);
+  const both = { ...emptyGame(), baseline: 0, creatures: JSON.parse(STORE).map((species, i) => ({ id: `c${i}`, species, progress: 0 })) };
   check('with every store pet found, there is nothing left to buy', eggBlock(both, {}, FROM)?.reason === 'all');
-  check('and an old egg opens into a store pet', openEgg({ ...both, eggs: [{ id: 'e', species: null, progress: 0 }] }, 'e', 3, {}, FROM).eggs[0].species !== 'cat');
+  check('and an old egg opens into a store pet', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].every((pick) =>
+    JSON.parse(STORE).includes(openEgg({ ...both, eggs: [{ id: 'e', species: null, progress: 0 }] }, 'e', pick, {}, FROM).eggs[0].species)));
 
   // The collection's greyed-out pets.
-  const dex = undiscovered({ ...emptyGame(), creatures: [{ id: 'a', species: 'fox', progress: 0 }] }, FROM);
-  check('pets not yet had, with where they come from',
-    JSON.stringify(dex) === '[{"species":"frog","from":null},{"species":"cat","from":"streak-5"},{"species":"inky","from":"daily-30"}]');
-  check('an opened egg counts as had', !undiscovered({ ...emptyGame(), eggs: [{ id: 'e', species: 'cat', progress: 0 }] }, FROM)
-    .some((d) => d.species === 'cat'));
+  const dex = undiscovered({ ...emptyGame(), creatures: [{ id: 'a', species: 'dumpling', progress: 0 }] }, FROM);
+  check('pets not yet had, with where they come from', JSON.stringify(dex) === JSON.stringify([
+    { species: 'cloudlet', from: null }, { species: 'pebble', from: null }, { species: 'ember', from: 'streak-5' },
+    { species: 'sprig', from: null }, { species: 'moonmoth', from: 'daily-30' }, { species: 'puddi', from: null },
+    { species: 'inky', from: null },
+  ]), JSON.stringify(dex));
+  check('an opened egg counts as had', !undiscovered({ ...emptyGame(), eggs: [{ id: 'e', species: 'ember', progress: 0 }] }, FROM)
+    .some((d) => d.species === 'ember'));
 
   // Reading a save.
   check('gifts are read forgivingly, unknown ones kept',
     JSON.stringify(normalizeGame({ gifts: ['streak-5', 'streak-5', 3, '', 'from-later'] }).gifts) === '["streak-5","from-later"]');
   check('an empty gifts list is dropped', !('gifts' in normalizeGame({ gifts: [] })));
+}
+
+// ---- archived pets ----
+//
+// Fox, Frog and Tabby Cat are archived: none is found any more, but one you have stays yours,
+// drawn, named and growing as before.
+{
+  check('the shipped archive is the first three pets', JSON.stringify(SPECIES_ARCHIVED) === '["fox","frog","cat"]');
+  check('an archived pet is still drawn', SPECIES_ARCHIVED.every((s) => STAGES.every((st) => !!SPRITES[s][st])));
+  check('the store never sells one', SPECIES_ARCHIVED.every((s) => !storePets().includes(s)));
+  check('without the archive it would', JSON.stringify(storePets({}, [])) === JSON.stringify(SPECIES_IDS));
+  check('an archived pet cannot come from an achievement too', SPECIES_ARCHIVED.every((s) => !SPECIES_FROM[s]));
+  const shelf = { ...emptyGame(), baseline: 0, eggs: [{ id: 'e', species: null, progress: 0 }] };
+  const opened = Array.from({ length: 40 }, (_, pick) => openEgg(shelf, 'e', pick).eggs[0].species);
+  check('no egg opens into one, whatever the roll', opened.every((s) => !SPECIES_ARCHIVED.includes(s)), JSON.stringify(opened));
+  const everyStore = { ...emptyGame(), baseline: 0,
+    creatures: storePets().map((species, i) => ({ id: `c${i}`, species, progress: 0 })), eggs: [{ id: 'z', species: null, progress: 0 }] };
+  check('nor an old egg with nothing new left', !SPECIES_ARCHIVED.includes(openEgg(everyStore, 'z', 7).eggs[0].species));
+  check('and having none of them still counts as every pet found', eggBlock({ ...everyStore, eggs: [] })?.reason === 'all');
+  check('they are not greyed out as pets to find', undiscovered(emptyGame()).every((d) => !SPECIES_ARCHIVED.includes(d.species)));
+
+  const kept = { ...emptyGame(), baseline: 0, active: 'f', creatures: [{ id: 'f', species: 'fox', progress: 0 }] };
+  check('one you own is in your collection', collection(kept).some((r) => r.species === 'fox'));
+  check('and in the album', album(kept).some((r) => r.species === 'fox'));
+  check('and drawn', !!spriteFor('fox', 'egg'));
+  const fed = feed(kept, 1000, 'f');
+  check('and still grows', !!fed && fed.creatures[0].progress === 1);
 }
 
 console.log(`\n${pass}/${pass + fail} passed`);

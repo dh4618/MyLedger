@@ -4,7 +4,7 @@
 // thing that earns anything, and nothing here can tick a task on your behalf — the
 // report and the streak stay true whatever happens in here.
 
-import { SPECIES_IDS, SPECIES_TIERS, SPECIES_FROM } from './pixels.js';
+import { SPECIES_IDS, SPECIES_TIERS, SPECIES_FROM, SPECIES_ARCHIVED } from './pixels.js';
 import { computeStreak } from './streak.js';
 import { SLOTS, ACCESSORIES, itemById, defaultIn } from './items.js';
 import { seedFromId } from './seeds.js';
@@ -449,11 +449,13 @@ export function acceptGift(game, id, eggId, facts, from = SPECIES_FROM) {
 }
 
 // The pets not yet had — no egg of one, no creature — for the collection to show greyed out.
-// Each with the hint it shows: its achievement's, or none for a pet from the store's eggs.
-export function undiscovered(game, from = SPECIES_FROM) {
+// Each with the hint it shows: its achievement's, or none for a pet from the store's eggs. An
+// archived pet is not among them: there is no meeting one any more.
+export function undiscovered(game, from = SPECIES_FROM, archived = SPECIES_ARCHIVED) {
   const g = normalizeGame(game);
   const had = new Set([...g.eggs, ...g.creatures].map((x) => x.species).filter(Boolean));
-  return SPECIES_IDS.filter((s) => !had.has(s)).map((s) => ({ species: s, from: (from && from[s]) || null }));
+  return SPECIES_IDS.filter((s) => !had.has(s) && !(archived || []).includes(s))
+    .map((s) => ({ species: s, from: (from && from[s]) || null }));
 }
 
 // Stages are by tier: a Rare pet takes more meals to reach each one.
@@ -523,8 +525,10 @@ export function unlocks(game, tiers = SPECIES_TIERS) {
 // The pets an egg could hold: unlocked, and not one you have — counting opened eggs.
 //
 // Only the store's pets: one that comes from a hidden achievement (`from`, the art's) never
-// comes out of an egg you buy.
-export const storePets = (from = SPECIES_FROM) => SPECIES_IDS.filter((s) => !(from && from[s]));
+// comes out of an egg you buy, and nor does one archived — found no more, though one already
+// had is kept.
+export const storePets = (from = SPECIES_FROM, archived = SPECIES_ARCHIVED) =>
+  SPECIES_IDS.filter((s) => !(from && from[s]) && !(archived || []).includes(s));
 
 export function eggPool(game, tiers = SPECIES_TIERS, from = SPECIES_FROM) {
   const g = normalizeGame(game);

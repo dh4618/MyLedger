@@ -4,13 +4,9 @@ import { launch, check, report, todayStr, daysAgo, abort } from './harness.mjs';
 // popup that stays until it is taken in — or waiting on the doorstep while the shelf is full —
 // and the collection's greyed-out pets, with a hint for the ones an achievement brings.
 //
-// The drawn pets all come from store eggs, so the suite names its own: the cat from a 5-day
-// streak. The dev server reads that in place of the art's; a production build never would, so
-// against the build only the parts that need no such pet run.
+// The shipped art's: Ember comes from a 5-day streak.
 
-const AGAINST_BUILD = !!process.env.TEST_BUILD;
 const GID = 'g1';
-const FROM = { cat: 'streak-5' };
 const seed = (game, days = {}) => ({
   goals: JSON.stringify([{ id: GID, name: 'Home', kind: 'ongoing' }]),
   'recurring-tasks': JSON.stringify([]),
@@ -32,31 +28,30 @@ const openPet = async (page) => { await page.locator('.dt-tab[data-tab="pet"]').
 async function run() {
   // ---- the pets not yet met ----
   {
-    const g = { ...fresh, creatures: [{ id: 'c1', species: 'fox', progress: 3 }] };
-    const { browser, page, errors } = await launch({ seed: seed(g), from: AGAINST_BUILD ? null : FROM });
+    const g = { ...fresh, creatures: [{ id: 'c1', species: 'dumpling', progress: 3 }] };
+    const { browser, page, errors } = await launch({ seed: seed(g) });
     await openPet(page);
     const dex = page.locator('.dt-dex-card');
-    check('every pet not yet met is in the collection, greyed out', await dex.count() === 3, String(await dex.count()));
+    check('every pet not yet met is in the collection, greyed out', await dex.count() === 7, String(await dex.count()));
+    check('the archived pets are not among them', await page.locator('.dt-dex-card[data-dex="fox"], .dt-dex-card[data-dex="frog"], .dt-dex-card[data-dex="cat"]').count() === 0);
     check('after the pets you have', await page.locator('.dt-collection > *').last().evaluate((el) => el.classList.contains('dt-dex-card')));
     check('drawn as a silhouette: one colour', await dex.first().evaluate((el) => new Set([...el.querySelectorAll('rect')].map((r) => getComputedStyle(r).fill)).size === 1));
-    check('and nameless', !/Frog|Tabby|Inky/.test(await page.locator('.dt-collection').innerText()));
-    await page.locator('.dt-dex-card[data-dex="frog"]').click();
+    check('and nameless', !/Cloudlet|Ember|Inky/.test(await page.locator('.dt-collection').innerText()));
+    await page.locator('.dt-dex-card[data-dex="pebble"]').click();
     check('tapping one says it is not met yet', /\?\?\?/.test(await page.locator('.dt-dex-sheet').innerText()));
     check('a store pet might be in a mystery egg', await page.locator('.dt-dex-hint[data-hint="egg"]').count() === 1);
     await page.locator('.dt-dex-sheet .dt-btn-secondary').click();
-    if (!AGAINST_BUILD) {
-      await page.locator('.dt-dex-card[data-dex="cat"]').click();
-      check('an achievement pet gives its hint', /likes flames/.test(await page.locator('.dt-dex-hint').innerText()), await page.locator('.dt-dex-hint').innerText());
-      await page.locator('.dt-dex-sheet .dt-btn-secondary').click();
-    }
+    await page.locator('.dt-dex-card[data-dex="ember"]').click();
+    check('an achievement pet gives its hint', /likes flames/.test(await page.locator('.dt-dex-hint').innerText()), await page.locator('.dt-dex-hint').innerText());
+    await page.locator('.dt-dex-sheet .dt-btn-secondary').click();
     check('no errors', errors.length === 0, errors.join(' | '));
     await browser.close();
   }
 
-  if (!AGAINST_BUILD) {
+  {
     // ---- an earned egg arrives ----
     {
-      const { browser, page, kv, errors } = await launch({ seed: seed(fresh, streak(6)), from: FROM, rewards: 'manual' });
+      const { browser, page, kv, errors } = await launch({ seed: seed(fresh, streak(6)), rewards: 'manual' });
       await popup(page).waitFor();
       check('a 6-day streak brings an egg', /A visitor!/.test(await popup(page).innerText()), await popup(page).innerText());
       check('without saying what for', !/streak|flame/i.test(await popup(page).innerText()));
@@ -67,11 +62,11 @@ async function run() {
       check('taking it in closes it', await popup(page).count() === 0);
       await page.waitForTimeout(600);
       const game = JSON.parse(kv.game);
-      check('an opened egg of the cat', game.eggs.length === 1 && game.eggs[0].species === 'cat' && game.eggs[0].progress === 0, JSON.stringify(game.eggs));
+      check('an opened egg of Ember', game.eggs.length === 1 && game.eggs[0].species === 'ember' && game.eggs[0].progress === 0, JSON.stringify(game.eggs));
       check('the achievement is written down', JSON.stringify(game.gifts) === '["streak-5"]');
       await openPet(page);
-      check('the cat is no longer greyed out', await page.locator('.dt-dex-card[data-dex="cat"]').count() === 0);
-      check('and it is not named until it hatches', !/Tabby/.test(await page.locator('.dt-collection').innerText()));
+      check('Ember is no longer greyed out', await page.locator('.dt-dex-card[data-dex="ember"]').count() === 0);
+      check('and it is not named until it hatches', !/Ember/.test(await page.locator('.dt-collection').innerText()));
       await page.reload();
       await page.waitForTimeout(800);
       check('it never comes again', await popup(page).count() === 0);
@@ -81,8 +76,8 @@ async function run() {
 
     // ---- a full shelf: on the doorstep ----
     {
-      const full = { ...fresh, eggs: ['a', 'b', 'c'].map((id) => ({ id, species: 'fox', progress: 0 })), activeId: 'a' };
-      const { browser, page, kv, errors } = await launch({ seed: seed(full, streak(6)), from: FROM, rewards: 'manual' });
+      const full = { ...fresh, eggs: ['a', 'b', 'c'].map((id) => ({ id, species: 'pebble', progress: 0 })), activeId: 'a' };
+      const { browser, page, kv, errors } = await launch({ seed: seed(full, streak(6)), rewards: 'manual' });
       await page.waitForTimeout(800);
       check('no popup while the shelf is full', await popup(page).count() === 0);
       await openPet(page);
@@ -97,7 +92,7 @@ async function run() {
       check('a hatch makes room, and it arrives', await popup(page).count() === 1);
       await page.locator('.dt-gift .dt-reward-collect').click();
       await page.waitForTimeout(600);
-      check('into the space', JSON.parse(kv.game).eggs.some((e) => e.species === 'cat'));
+      check('into the space', JSON.parse(kv.game).eggs.some((e) => e.species === 'ember'));
       check('no errors', errors.length === 0, errors.join(' | '));
       await browser.close();
     }

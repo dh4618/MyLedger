@@ -148,7 +148,7 @@ export const signIn = (page, { lang = 'en', local = {} } = {}) => page.addInitSc
 // for itself afterwards. Two suites used to build their own browser for it, each with
 // a hand-copied mock backend, and one copy drifted and crashed on a single-row upsert.
 export async function launch({
-  seed = {}, lang = 'en', local = {}, hold = 0, reducedMotion = false, rewards = 'auto', from = null,
+  seed = {}, lang = 'en', local = {}, hold = 0, reducedMotion = false, rewards = 'auto',
   viewport = { width: 402, height: 874 },
 } = {}) {
   await serve();
@@ -161,9 +161,6 @@ export async function launch({
   // A reached quest milestone covers the app until it is collected. Suites about something
   // else collect it whenever it gets in the way; the quest's own suites pass
   // rewards: 'manual' to see it.
-  // Which pets come from a hidden achievement, for this run only: the dev server reads it in
-  // place of the art's (pixels.js), so the suites can show one before any is drawn.
-  if (from) await page.addInitScript((map) => { window.__hatcheryFrom = map; }, from);
   if (rewards === 'auto') {
     await page.addLocatorHandler(page.locator('.dt-reward-collect'), async (button) => { await button.click(); });
   }

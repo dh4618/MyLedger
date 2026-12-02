@@ -7,6 +7,9 @@ const [, KID_AT, YOUNG_AT, ADULT_AT] = STAGE_AT;
 
 const GID = 'g1';
 // A recurring task every day gives us something to tick in the UI.
+// The histories here are long streaks of every-day repeats, which earn hidden-achievement
+// eggs; this suite is not about those (gifts.test.mjs is), so its games have had them all.
+const ALL_GIFTS = ['streak-5', 'streak-10', 'project', 'daily-30'];
 const seed = (game, extraDays = {}) => ({
   goals: JSON.stringify([{ id: GID, name: 'Home', kind: 'ongoing' }]),
   'recurring-tasks': JSON.stringify([
@@ -16,7 +19,7 @@ const seed = (game, extraDays = {}) => ({
   presets: JSON.stringify([]),
   'all-days': JSON.stringify(extraDays),
   groceries: JSON.stringify({ items: [] }),
-  ...(game ? { game: JSON.stringify(game) } : {}),
+  ...(game ? { game: JSON.stringify({ gifts: ALL_GIFTS, ...game }) } : {}),
 });
 
 // The tabs are real pages now, so opening one is switching to it, and the balance
@@ -802,15 +805,15 @@ async function run() {
 
   // ---- rarity: the badge, and an egg only while there is a new pet for it ----
   //
-  // The shipped pets are all Common for now, so this checks the plumbing — one
-  // sparkle, the store's reasons — rather than which pet is what.
+  // Every store pet but Inky had — four common adults, which open rare, and Cloudlet (rare) in
+  // an egg — and one egg still unopened: it can only hold Inky, so no more are sold.
   {
     const history = {};
     for (let i = 1; i <= 10; i++) history[daysAgo(i)] = { oneOff: [], completed: { r1: true, r2: true }, removedRecurring: [] };
     const held = {
       baseline: 0, spent: 0, activeId: null,
-      creatures: [{ id: 'c1', species: 'fox', progress: ADULT_AT }, { id: 'c2', species: 'frog', progress: ADULT_AT }],
-      eggs: [{ id: 'e1', species: null, progress: 0 }, { id: 'e2', species: 'cat', progress: 0 }],
+      creatures: ['dumpling', 'pebble', 'sprig', 'puddi'].map((species, i) => ({ id: `c${i}`, species, progress: ADULT_AT })),
+      eggs: [{ id: 'e1', species: null, progress: 0 }, { id: 'e2', species: 'cloudlet', progress: 0 }],
     };
     const { browser, page, kv, errors } = await launch({ seed: seed(held, history) });
     await openStore(page);
@@ -824,11 +827,13 @@ async function run() {
     const tiers = await page.locator('.dt-collection .dt-creature-card').evaluateAll((els) =>
       els.map((e) => e.querySelector('.dt-tier')?.dataset.tier || null));
     check('every opened pet wears its tier, the unopened egg none',
-      JSON.stringify(tiers.slice().sort()) === JSON.stringify(['common', 'common', 'common', null].sort()), JSON.stringify(tiers));
+      JSON.stringify(tiers.slice().sort()) === JSON.stringify(['common', 'common', 'common', 'common', 'rare', null].sort()), JSON.stringify(tiers));
     check('a common badge is one sparkle',
-      await page.locator('.dt-collection .dt-tier').first().locator('.dt-pixel').count() === 1);
+      await page.locator('.dt-collection .dt-tier[data-tier="common"]').first().locator('.dt-pixel').count() === 1);
     check('and is named for a screen reader',
-      await page.locator('.dt-collection .dt-tier').first().getAttribute('aria-label') === 'Common');
+      await page.locator('.dt-collection .dt-tier[data-tier="common"]').first().getAttribute('aria-label') === 'Common');
+    check('a rare badge is named too',
+      await page.locator('.dt-collection .dt-tier[data-tier="rare"]').first().getAttribute('aria-label') === 'Rare');
     check('the album rows wear it too', await page.locator('.dt-album-row .dt-tier').count() >= 2);
 
     // Opening the last egg, then raising nothing more: every pet is found.
