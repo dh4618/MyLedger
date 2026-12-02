@@ -411,7 +411,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
                   thing in the grid. */}
               <Pixel
                 sprite={unopened ? MYSTERY_EGG : spriteFor(row.species, row.stage)}
-                size={60}
+                size={56}
                 fit="canvas"
                 label={unopened ? t('game.mysteryEgg') : creatureName(row.species)}
               />
@@ -469,7 +469,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
             aria-label={t('dex.unknown')}
             onClick={() => setPeek(d)}
           >
-            <Pixel sprite={silhouette(spriteFor(d.species, 'adult'))} size={60} fit="canvas" />
+            <Pixel sprite={silhouette(spriteFor(d.species, 'adult'))} size={56} fit="canvas" />
           </button>
         ))}
       </div>

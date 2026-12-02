@@ -1889,8 +1889,19 @@ div.dt-creature-card { cursor: default; }
 .dt-creature-card.active,
 .dt-album-shot.pinned,
 .dt-quest-row.ready { --frame: var(--accent); box-shadow: 0 -2px 0 0 var(--frame), 0 2px 0 0 var(--frame), -2px 0 0 0 var(--frame), 2px 0 0 0 var(--frame); }
-/* The card's inner padding made up the 2px the old border took. */
-.dt-creature-card, .dt-dex-card { padding: 14px 10px; }
+/* Every card in the collection is a square, whatever is under its picture — a tier, "Fully
+   grown", an Open button or nothing — so the grid reads as a grid. The picture and what is
+   under it sit together in the middle. */
+.dt-creature-card, .dt-dex-card {
+  aspect-ratio: 1;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+.dt-creature-card .dt-creature-flag { margin-top: 0; white-space: nowrap; }
+.dt-creature-card .dt-preset-btn { margin-top: 0; padding: 5px 4px; }
 .dt-album-shot { padding: 8px; }
 /* Room for the frames, which sit outside each card. */
 .dt-collection { gap: 12px; padding: 2px; }
