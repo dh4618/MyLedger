@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,900&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,900&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&family=Pixelify+Sans:wght@400..700&display=swap');
 
 /* ===========================================================================
    Design tokens.
@@ -51,6 +51,10 @@
   --font-display: 'Fraunces', Georgia, 'Yuanti SC', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', serif;
   --font-ui: 'Inter', system-ui, 'PingFang SC', 'HarmonyOS Sans SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'PingFang SC', monospace;
+  /* The game's own type: stars, quests, rewards, prices and pet names — the parts made
+     of pixels — and nothing you read all day. Pixelify Sans is Latin-only, so Chinese
+     falls through, per glyph, to the rounded face the headings use. */
+  --font-pixel: 'Pixelify Sans', 'Yuanti SC', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', system-ui, sans-serif;
   /* Ride along with --font-display so a theme that swaps the family can also set
      the tracking and weight that family needs to read right at heading sizes. */
   --display-tracking: normal;
@@ -909,6 +913,7 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
 .dt-raise-track { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 8px; }
 .dt-raise-fill { height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.3s ease; }
 .dt-raise-meta { font-size: 12px; color: var(--muted); margin-top: 5px; }
+.dt-raise-about { font-size: 12px; line-height: 1.4; color: var(--muted); margin-top: 4px; }
 
 /* Feed is the primary action in the panel — it is the only way anything grows — so it
    is the filled button and Put down is the quiet one beside it. */
@@ -999,7 +1004,6 @@ html[lang='zh-CN'] .dt-wordmark { letter-spacing: normal; }
   100%   { transform: scale(1); opacity: 1; }
 }
 .dt-tada-name { margin-top: 2px; font-size: 16px; font-weight: 600; color: var(--ink); }
-.dt-tada-stage { margin-top: 1px; font-size: 13px; color: var(--muted); }
 
 /* The unopened egg reads as unknown rather than as one of the four. */
 .dt-mystery { opacity: 0.75; filter: grayscale(0.55); }
@@ -1775,7 +1779,6 @@ div.dt-creature-card { cursor: default; }
 .dt-tier { display: inline-flex; align-items: center; gap: 2px; vertical-align: middle; color: var(--muted); line-height: 1; }
 .dt-tier-rare, .dt-tier-legendary { color: var(--accent); }
 .dt-tier-name { margin-left: 5px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
-.dt-tada-card .dt-tier { margin-top: 6px; }
 
 /* ---- The daily quest ----
    The ring round the counter's star: a segment per task up to the last milestone. */
@@ -1870,3 +1873,68 @@ div.dt-creature-card { cursor: default; }
   margin: 0 0 10px; padding: 10px 12px; border-radius: var(--radius);
   background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 600;
 }
+
+/* ===========================================================================
+   The game, in pixels
+   ===========================================================================
+   The pets are pixel art, so the parts of the app that are the game — stars, the
+   quest, rewards, the Pet page and the Store — speak in pixels too: the pixel face for
+   their numbers and short words, and cards framed like a sprite, with square notched
+   corners. Task lists, goals, settings and forms keep the reading faces. */
+
+.dt-star-count,
+.dt-quest-count,
+.dt-quest-ticked,
+.dt-quest-row-name,
+.dt-quest-row-reward,
+.dt-reward-amount,
+.dt-tada-word,
+.dt-tada-name,
+.dt-stars-count,
+.dt-buy-btn,
+.dt-feed-btn,
+.dt-raise-name,
+.dt-raise-stage,
+.dt-album-species,
+.dt-creature-flag,
+.dt-dex-name,
+.dt-tier-name,
+.dt-shop-owned {
+  font-family: var(--font-pixel);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.dt-star-count { font-size: 15px; font-weight: 600; }
+.dt-quest-count { font-size: 16px; }
+.dt-stars-count { font-weight: 600; font-size: 28px; }
+.dt-tada-word { font-weight: 700; font-size: 32px; }
+.dt-tada-name { font-size: 18px; }
+.dt-buy-btn, .dt-feed-btn { font-size: 14px; }
+.dt-raise-name { font-size: 17px; }
+.dt-creature-flag, .dt-tier-name { font-size: 12px; }
+.dt-album-species { font-size: 13px; }
+
+/* A sprite's frame: a 2px line on each side and none at the corners, so each corner
+   is a missing pixel — the outline every pet here is drawn with. Drawn with shadows
+   outside the box, so nothing inside moves when a card is chosen and its frame turns
+   the accent colour. */
+.dt-creature-card,
+.dt-dex-card,
+.dt-raise-card,
+.dt-shop-card,
+.dt-album-shot,
+.dt-quest-row {
+  --frame: var(--line);
+  border: none;
+  border-radius: 0;
+  box-shadow: 0 -2px 0 0 var(--frame), 0 2px 0 0 var(--frame), -2px 0 0 0 var(--frame), 2px 0 0 0 var(--frame);
+}
+.dt-creature-card.active,
+.dt-album-shot.pinned,
+.dt-quest-row.ready { --frame: var(--accent); box-shadow: 0 -2px 0 0 var(--frame), 0 2px 0 0 var(--frame), -2px 0 0 0 var(--frame), 2px 0 0 0 var(--frame); }
+/* The card's inner padding made up the 2px the old border took. */
+.dt-creature-card, .dt-dex-card { padding: 14px 10px; }
+.dt-album-shot { padding: 8px; }
+/* Room for the frames, which sit outside each card. */
+.dt-collection { gap: 12px; padding: 2px; }
+.dt-album-stages { gap: 10px; padding: 2px; }

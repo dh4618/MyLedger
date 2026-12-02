@@ -692,17 +692,17 @@ export function collection(game, tiers = SPECIES_TIERS) {
 // Which species you can put a name to.
 //
 // Opening an egg tells you which creature is inside, but it doesn't tell *you*: the
-// name is the payoff for hatching it, so until one of a species has been out of its
-// shell the app shows ??? in place of the name. Once one has hatched the species is
-// named for good — it is the same animal either way, so a second fox egg has nothing
-// left to hide.
+// name is the payoff for raising it, so until one of a species is fully grown the app
+// shows ??? in place of the name — through hatching, kid and young adult alike. Once one
+// is grown the species is named for good: it is the same animal either way, so a second
+// fox egg has nothing left to hide.
 //
 // Derived, like everything else here: progress only goes up, so "has one of these ever
-// hatched" is just "is any of them past the egg stage".
+// grown up" is just "is any of them an adult".
 export function knownSpecies(game) {
   const known = new Set();
   collection(normalizeGame(game)).forEach((row) => {
-    if (row.species && row.stage !== 'egg') known.add(row.species);
+    if (row.species && row.stage === 'adult') known.add(row.species);
   });
   return known;
 }
