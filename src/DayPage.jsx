@@ -119,7 +119,7 @@ export default function DayPage({
         </div>
       </div>
 
-      {/* The chest is today's only: the bonus is for finishing today, and gone at midnight. */}
+      {/* The chest is today's only: the bonus is for finishing today. */}
       <ProgressBar
         done={view.done}
         total={view.tasks.length}

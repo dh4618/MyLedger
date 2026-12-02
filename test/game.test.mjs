@@ -7,6 +7,8 @@ import {
   DAILY_STARS, tickCounts, takenBack, dailyLimit, countedTicks, settleDebt,
   QUEST, QUEST_MAX, questDay, pendingRewards, claimReward, questStars, startQuest,
   BONUS_STARS, bonusState, claimBonus,
+  ACHIEVEMENTS, STREAK_EGGS, PROJECT_TASKS, DAILY_RUN, achievementFacts, earnedAchievements, giftsWaiting, acceptGift,
+  undiscovered, storePets,
   TIERS, TIER_WEIGHT, TIER_STEPS, RARE_AFTER_ADULTS, tierOf, unlocks, eggPool, eggsWaiting, eggBlock,
 } from '../src/game.js';
 import { withTick, withoutTask } from '../src/tasks.js';
@@ -1016,6 +1018,91 @@ const check = (n, c, d = '') => { if (c) { pass++; console.log('PASS  ' + n); } 
   // Rarer pets take more meals; feeding stops at the tier's own end.
   check('a grown pet is not fed', feed({ ...emptyGame(), baseline: 0, creatures: [adult('c', 'cat')] }, RICH, 'c', T) === null);
   check('the album carries the tier', album({ ...emptyGame(), creatures: [adult('c', 'fox')] })[0].tier === 'common');
+}
+
+// ---- hidden achievements ----
+//
+// The shipped pets all come from store eggs, so these pass a `from` map of their own: the cat
+// comes from a 5-day streak and Inky from 30 days running of an every-day task.
+{
+  const FROM = { cat: 'streak-5', inky: 'daily-30' };
+  const T = '2026-12-01';
+  const ago = (n) => { const d = new Date(Date.UTC(2026, 11, 1 - n)); return d.toISOString().slice(0, 10); };
+  // `n` days running ending `end` days ago, a task ticked on each.
+  const run = (n, end = 0, id = 'x') => Object.fromEntries(Array.from({ length: n }, (_, i) => [ago(end + i), { completed: { [id]: true } }]));
+
+  check('ids are fixed names', JSON.stringify(ACHIEVEMENTS.map((a) => a.id)) === '["streak-5","streak-10","project","daily-30"]');
+  check('the numbers are tuning', STREAK_EGGS[0] === 5 && STREAK_EGGS[1] === 10 && PROJECT_TASKS === 5 && DAILY_RUN === 30);
+
+  // Streaks: the best run ever, so history counts.
+  const four = achievementFacts({ days: run(4), today: T });
+  check('a 4-day streak earns nothing', four.streak === 4 && earnedAchievements(four).length === 0);
+  check('5 days earns the first', JSON.stringify(earnedAchievements(achievementFacts({ days: run(5), today: T }))) === '["streak-5"]');
+  const old = achievementFacts({ days: run(12, 40), today: T });
+  check('a best run of 12 long ago earns both', old.streak === 12
+    && JSON.stringify(earnedAchievements(old)) === '["streak-5","streak-10"]');
+
+  // Projects: an achieved project goal with more than PROJECT_TASKS of its tasks ticked.
+  const goals = [{ id: 'p', kind: 'project', achievedDate: T }, { id: 'o', kind: 'ongoing' }, { id: 'q', kind: 'project', achievedDate: null }];
+  const projectDays = (n, goal = 'p') => ({ [T]: {
+    oneOff: Array.from({ length: n }, (_, i) => ({ id: `t${i}`, name: 'x', goalId: goal })),
+    completed: Object.fromEntries(Array.from({ length: n }, (_, i) => [`t${i}`, true])),
+  } });
+  check('five tasks are not more than five', achievementFacts({ days: projectDays(5), goals, today: T }).project === 5
+    && !earnedAchievements(achievementFacts({ days: projectDays(5), goals, today: T })).includes('project'));
+  check('six on an achieved project earn it', earnedAchievements(achievementFacts({ days: projectDays(6), goals, today: T })).includes('project'));
+  check('not on a project still open', achievementFacts({ days: projectDays(9, 'q'), goals, today: T }).project === 0);
+  check('nor on a goal that is not a project', achievementFacts({ days: projectDays(9, 'o'), goals, today: T }).project === 0);
+  const withRepeat = { ...projectDays(4), [ago(1)]: { completed: { r: true } }, [ago(2)]: { completed: { r: true } } };
+  check('a repeating task of the project counts each tick',
+    achievementFacts({ days: withRepeat, recurring: [{ id: 'r', goalId: 'p', createdDate: ago(9) }], goals, today: T }).project === 6);
+
+  // Every-day repeats: 30 days running, a gap ends the run.
+  const daily = { id: 'd', name: 'Walk', createdDate: ago(60), days: [0, 1, 2, 3, 4, 5, 6] };
+  check('29 days running is not enough', achievementFacts({ days: run(29, 0, 'd'), recurring: [daily], today: T }).daily === 29);
+  check('30 days running earns it', earnedAchievements(achievementFacts({ days: run(30, 0, 'd'), recurring: [daily], today: T })).includes('daily-30'));
+  const gap = { ...run(20, 0, 'd'), ...run(20, 21, 'd') };
+  check('a missed day ends the run', achievementFacts({ days: gap, recurring: [daily], today: T }).daily === 20);
+  check('a weekday-only repeat is not every day',
+    achievementFacts({ days: run(40, 0, 'd'), recurring: [{ ...daily, days: [1, 2, 3, 4, 5] }], today: T }).daily === 0);
+  check('nor a monthly one', achievementFacts({ days: run(40, 0, 'd'), recurring: [{ ...daily, freq: 'monthly' }], today: T }).daily === 0);
+  check('a repeat with no days given is every day', achievementFacts({ days: run(30, 0, 'd'), recurring: [{ ...daily, days: [] }], today: T }).daily === 30);
+  check('days after it ended do not count',
+    achievementFacts({ days: run(30, 0, 'd'), recurring: [{ ...daily, endDate: ago(10) }], today: T }).daily === 20);
+
+  // Eggs: once each, only with a pet drawn for it, and only with room on the shelf.
+  const facts = achievementFacts({ days: run(12), today: T });
+  let g = { ...emptyGame(), baseline: 0 };
+  check('the cat\'s egg waits; streak-10 has no pet', JSON.stringify(giftsWaiting(g, facts, FROM)) === '[{"id":"streak-5","species":"cat"}]');
+  check('nothing waits without a pet from it', giftsWaiting(g, facts, {}).length === 0);
+  g = acceptGift(g, 'streak-5', 'gift1', facts, FROM);
+  check('taking it in adds an opened egg of the cat', !!g && JSON.stringify(g.eggs) === '[{"id":"gift1","species":"cat","progress":0}]');
+  check('and writes the achievement down', JSON.stringify(g.gifts) === '["streak-5"]');
+  check('so it never pays again', giftsWaiting(g, facts, FROM).length === 0 && acceptGift(g, 'streak-5', 'gift2', facts, FROM) === null);
+  check('an achievement not met gives nothing', acceptGift({ ...emptyGame() }, 'daily-30', 'z', facts, FROM) === null);
+  const full = { ...emptyGame(), baseline: 0, eggs: ['a', 'b', 'c'].map((id) => ({ id, species: 'fox', progress: 0 })) };
+  check('a full shelf leaves it on the doorstep', acceptGift(full, 'streak-5', 'g', facts, FROM) === null
+    && giftsWaiting(full, facts, FROM).length === 1);
+  check('a space lets it in', !!acceptGift({ ...full, eggs: full.eggs.slice(1) }, 'streak-5', 'g', facts, FROM));
+
+  // Achievement pets never come out of a store egg.
+  check('the store\'s pets leave them out', JSON.stringify(storePets(FROM)) === '["fox","frog"]');
+  check('so does the egg pool', JSON.stringify(eggPool({ ...emptyGame(), baseline: 0 }, {}, FROM)) === '["fox","frog"]');
+  const both = { ...emptyGame(), baseline: 0, creatures: [{ id: 'a', species: 'fox', progress: 0 }, { id: 'b', species: 'frog', progress: 0 }] };
+  check('with every store pet found, there is nothing left to buy', eggBlock(both, {}, FROM)?.reason === 'all');
+  check('and an old egg opens into a store pet', openEgg({ ...both, eggs: [{ id: 'e', species: null, progress: 0 }] }, 'e', 3, {}, FROM).eggs[0].species !== 'cat');
+
+  // The collection's greyed-out pets.
+  const dex = undiscovered({ ...emptyGame(), creatures: [{ id: 'a', species: 'fox', progress: 0 }] }, FROM);
+  check('pets not yet had, with where they come from',
+    JSON.stringify(dex) === '[{"species":"frog","from":null},{"species":"cat","from":"streak-5"},{"species":"inky","from":"daily-30"}]');
+  check('an opened egg counts as had', !undiscovered({ ...emptyGame(), eggs: [{ id: 'e', species: 'cat', progress: 0 }] }, FROM)
+    .some((d) => d.species === 'cat'));
+
+  // Reading a save.
+  check('gifts are read forgivingly, unknown ones kept',
+    JSON.stringify(normalizeGame({ gifts: ['streak-5', 'streak-5', 3, '', 'from-later'] }).gifts) === '["streak-5","from-later"]');
+  check('an empty gifts list is dropped', !('gifts' in normalizeGame({ gifts: [] })));
 }
 
 console.log(`\n${pass}/${pass + fail} passed`);

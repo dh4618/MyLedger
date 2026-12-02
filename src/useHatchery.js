@@ -5,7 +5,7 @@ import { spriteFor, MYSTERY_EGG } from './pixels';
 import {
   emptyGame, normalizeGame, stars, buyEgg, buyItem, openEgg, selectPet, feed, migrate, iconFor, pinIcon, clearIcon,
   totalCompleted, countedTicks, settleDebt, startQuest, questDay, pendingRewards, claimReward,
-  bonusState, claimBonus,
+  bonusState, claimBonus, achievementFacts, giftsWaiting, acceptGift, undiscovered, MAX_EGGS,
 } from './game';
 
 // The picture you pinned, mirrored to this device.
@@ -34,7 +34,8 @@ const readBootIcon = () => {
 // `total` is what ticks from before the quest earned (countedTicks), and `completed`, every
 // tick there is, is only for bringing a save from before feeding up to date.
 // `allDone` is whether today has tasks and every one is ticked, for the all-done bonus.
-export default function useHatchery(store, { days, todayStr, allDone }) {
+// `recurring` and `goals` are for the hidden achievements, which read the whole history.
+export default function useHatchery(store, { days, todayStr, allDone, recurring = [], goals = [] }) {
   const stored = useDurableValue(store, {
     key: 'game', backup: 'game', label: 'error.label.game', empty: emptyGame, read: normalizeGame,
     accepts: (v) => !!v && typeof v === 'object' && !Array.isArray(v),
@@ -50,6 +51,8 @@ export default function useHatchery(store, { days, todayStr, allDone }) {
   const total = useMemo(() => countedTicks(days, game, todayStr), [days, game, todayStr]);
   const quest = useMemo(() => questDay(days, game, todayStr), [days, game, todayStr]);
   const pending = useMemo(() => pendingRewards(days, game, todayStr), [days, game, todayStr]);
+  const facts = useMemo(() => achievementFacts({ days, recurring, goals, today: todayStr }), [days, recurring, goals, todayStr]);
+  const gift = useMemo(() => giftsWaiting(game, facts)[0] || null, [game, facts]);
   // migrate returns the same object when there is nothing to do, so this writes once,
   // on the first load of an old save, and never again.
   useEffect(() => { if (game !== gameNorm) save(game); }, [game, gameNorm]);
@@ -106,6 +109,13 @@ export default function useHatchery(store, { days, todayStr, allDone }) {
     quest,
     pending,
     collect: (date, at) => apply(claimReward(game, days, todayStr, date, at)),
+    // The hidden achievements' eggs: the first one earned and not yet taken in, whether the
+    // shelf has room for it (if not, it waits on the doorstep), and taking it in.
+    gift,
+    giftFits: game.eggs.length < MAX_EGGS,
+    acceptGift: (id) => apply(acceptGift(game, id, genId(), facts)),
+    // The pets not yet had, for the collection to show greyed out.
+    dex: undiscovered(game),
     // Today's all-done bonus: 'locked', 'ready' or 'claimed'.
     bonus: bonusState(game, todayStr, allDone),
     collectBonus: () => apply(claimBonus(game, todayStr, allDone)),
