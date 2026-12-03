@@ -8,7 +8,7 @@ import { spriteFor, contentBox, silhouette, MYSTERY_EGG, PIXEL_STAR_SMALL } from
 import { ROOM, LAYER, WALK_SWAY, playArea, spreadOut, lanesFor, clutchSpots } from './items';
 import { roomScene } from './room';
 import { useTheme } from './ThemeProvider';
-import { stars, collection, activeEntry, progressOf, nextStage, stageOf, album, isPinned, residents, knownSpecies, tierOf, FEED_COST } from './game';
+import { stars, collection, activeEntry, progressOf, nextStage, stageOf, album, isPinned, residents, knownSpecies, tierOf, isAsleep, FEED_COST } from './game';
 import { seedAt, seedFromId } from './seeds';
 
 // ---- the room ----
@@ -68,7 +68,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
   // and where a pet stands on each. One call, because none of it is this file's
   // business — see src/items.js. A colour theme still changes the default wall and
   // nothing else.
-  const { themeId } = useTheme();
+  const { themeId, petsSleep, hour } = useTheme();
   const scene = useMemo(() => roomScene(game, themeId), [game, themeId]);
 
   // The room has two places in it, and which one you are in is what you are, not
@@ -232,6 +232,9 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
           const sprite = spriteFor(who.species, who.stage);
           const isEgg = who.stage === 'egg';
           const name = creatureName(who.species);
+          // Asleep, with "Pets can sleep" on, in its sleeping hours: it stays where it
+          // stands, and a tap does nothing.
+          const asleep = petsSleep && isAsleep(who.species, who.stage, hour);
           // Three places something can be, and which one is decided by what it is
           // rather than by which one you have selected.
           //
@@ -279,7 +282,8 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
               data-pet={who.id}
               /* An egg never walks: it is in the nest, and the one on show stays on
                  its carpet or it would leave its shadow behind. */
-              className={`dt-resident ${who.isActive ? 'active' : ''} ${!isEgg && !who.isActive ? 'walks' : ''}`}
+              className={`dt-resident ${who.isActive ? 'active' : ''} ${!isEgg && !who.isActive && !asleep ? 'walks' : ''} ${asleep ? 'asleep' : ''}`}
+              data-asleep={asleep ? '1' : undefined}
               style={{
                 ...spot,
                 zIndex: depth,
@@ -293,8 +297,8 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
                 '--walk-delay': `-${(seedAt(who.seed, 4) % 150) / 10}s`,
               }}
               title={`${name} · ${stageName(who.stage)}`}
-              aria-label={t('game.petAria', { name })}
-              onClick={() => petIt(who.id)}
+              aria-label={t(asleep ? 'game.asleepAria' : 'game.petAria', { name })}
+              onClick={() => { if (!asleep) petIt(who.id); }}
             >
               {/* The wander is on its own element so the outer can keep the half-width
                   offset that centres the sprite on its spot — one transform cannot do
@@ -310,6 +314,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
                   happy={petted === who.id}
                   pets={pets}
                   label={name}
+                  asleep={asleep}
                 />
                 {/* What a tap lands on — see hitArea. Inside the element that walks, so
                     it walks too; the rest of the button lets taps through. */}
@@ -406,7 +411,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
                   thing in the grid. */}
               <Pixel
                 sprite={unopened ? MYSTERY_EGG : spriteFor(row.species, row.stage)}
-                size={60}
+                size={56}
                 fit="canvas"
                 label={unopened ? t('game.mysteryEgg') : creatureName(row.species)}
               />
@@ -464,7 +469,7 @@ export default function HatcheryPanel({ game, total, onOpen, onSelect, onFeed, o
             aria-label={t('dex.unknown')}
             onClick={() => setPeek(d)}
           >
-            <Pixel sprite={silhouette(spriteFor(d.species, 'adult'))} size={60} fit="canvas" />
+            <Pixel sprite={silhouette(spriteFor(d.species, 'adult'))} size={56} fit="canvas" />
           </button>
         ))}
       </div>

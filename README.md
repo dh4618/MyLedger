@@ -290,10 +290,24 @@ modals and the calendar (60)**, which are meant to block everything until you an
 
 ## Themes
 
-**Manage → Appearance** picks one of four palettes, saved to your account so a new device
-picks it up after signing in: **Rosé Pine Dawn** (soft pinks and lilac, the default),
-**Wa-iro** (traditional Japanese colours), **Dracula** (dark, neon accents) and **Swiss**
-(black, white and one red).
+**Manage → Preferences** picks **Light** or **Dark**, the phone apps' two themes exactly:
+Light from Swiss's whites and greys, Dark from Dracula's, sharing the app's rose accent
+(brighter in the dark), the goal colours' order and serif headings. Saved to your account so
+a new device picks it up after signing in. A theme saved when there were four carries over
+(`normalizeThemeId`, and the boot script in `index.html`): Dracula as Dark, the rest as Light,
+written back to the account the first time it is read.
+
+**Switch with the time of day** (also Preferences) lets the clock choose: Light from 7:00 to
+19:00 and Dark otherwise, checked each minute (`useHour` in `ThemeProvider.jsx`) and by the
+boot script before the first paint. The theme picked by hand is kept for when it is switched
+off.
+
+**Pets can sleep** (Preferences, off to begin with) lets the pets in the room sleep through
+their sleeping hours: a daytime pet from 21:00 to 7:00, a nocturnal one — the art says which,
+`"nocturnal": true`; Moonmoth — from 9:00 to 17:00 (`isAsleep` in `game.js`). Asleep, a pet
+shows its blink frame, stops walking but breathes (one pixel every 2.5s), wears the zzz above
+its head — four 16x16 frames at half a second each, from the same anchor as the heart — and a
+tap does nothing. Eggs never sleep. All three switches follow the account like the theme.
 
 Appearance used to hold a second setting for the mascot. The hatchery replaced *choosing* a
 character with *earning* one, so that picker is gone and the six SVG characters along with
@@ -324,10 +338,6 @@ Every colour in the app resolves through one of these, set per palette on
 whenever the goal was created; a sixth goal wraps back to the first slot. Tapping a goal's
 badge still cycles it, which writes a `colorSlot` override. The old `color` field on existing
 goals is simply ignored.
-
-Swiss is the one palette that also swaps `--font-display`: the serif reads as editorial
-rather than International Style, so it takes a grotesque with `--display-tracking` and
-`--display-weight` to match.
 
 Adding a palette takes three edits:
 1. A `[data-theme="<id>"]` block of tokens in `src/theme.css`.

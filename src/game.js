@@ -4,7 +4,7 @@
 // thing that earns anything, and nothing here can tick a task on your behalf — the
 // report and the streak stay true whatever happens in here.
 
-import { SPECIES_IDS, SPECIES_TIERS, SPECIES_FROM, SPECIES_ARCHIVED } from './pixels.js';
+import { SPECIES_IDS, SPECIES_TIERS, SPECIES_FROM, SPECIES_ARCHIVED, SPECIES_NOCTURNAL } from './pixels.js';
 import { computeStreak } from './streak.js';
 import { SLOTS, ACCESSORIES, itemById, defaultIn } from './items.js';
 import { seedFromId } from './seeds.js';
@@ -860,4 +860,19 @@ export function residents(game) {
       isActive: g.activeId === row.id,
       seed: seedFromId(row.id),
     }));
+}
+
+// ---- sleep ----
+//
+// With "Pets can sleep" on, a pet sleeps through its sleeping hours: a daytime pet from 21:00
+// to 7:00, a nocturnal one (the art says which) from 9:00 to 17:00, by the device's clock.
+// Asleep, it shows its blink frame, keeps still, wears a zzz, and a tap does nothing. An egg
+// never sleeps: it has no eyes to close. The hours are [from, until), wrapping past midnight.
+export const SLEEP_HOURS = { day: [21, 7], nocturnal: [9, 17] };
+
+const within = (hour, [from, until]) => (from < until ? hour >= from && hour < until : hour >= from || hour < until);
+
+export function isAsleep(species, stage, hour, nocturnal = SPECIES_NOCTURNAL) {
+  if (!species || stage === 'egg') return false;
+  return within(hour, (nocturnal || []).includes(species) ? SLEEP_HOURS.nocturnal : SLEEP_HOURS.day);
 }

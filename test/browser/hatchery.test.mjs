@@ -1,4 +1,4 @@
-import { launch, check, report, todayStr, daysAgo, abort } from './harness.mjs';
+import { launch, openAppearance, check, report, todayStr, daysAgo, abort } from './harness.mjs';
 // Thresholds come from the app, not from literals, so this suite keeps its meaning
 // when the pacing is tuned — which it has been, down to one task a stage for testing.
 import { STAGE_AT, EGG_PRICE, FEED_COST, MAX_EGGS } from '../../src/game.js';
@@ -379,12 +379,11 @@ async function run() {
   // ---- retirement, art and layout ----
   {
     const { browser, page, errors } = await launch({ seed: seed(null) });
-    await page.locator('.dt-settings-btn').first().click();
-    await page.waitForSelector('.dt-theme-grid');
+    await openAppearance(page);
     // Settings is still a sheet: it is the one thing you open rather than go to.
     const sheet = await page.locator('.dt-manage-sheet').innerText();
     check('the mascot picker is gone', !/Mascot/i.test(sheet) && await page.locator('.dt-mascot-card').count() === 0);
-    check('the palette picker is untouched', await page.locator('.dt-theme-card').count() === 4);
+    check('the palette picker is untouched', await page.locator('.dt-theme-card').count() === 2);
     check('no errors from a user who had a saved mascot', errors.length === 0, errors.join(' | '));
     await browser.close();
   }
@@ -398,7 +397,7 @@ async function run() {
       ],
       activeId: null,
     };
-    for (const theme of ['rose-pine-dawn', 'dracula']) {
+    for (const theme of ['light', 'dark']) {
       const { browser, page } = await launch({ seed: { ...seed(grown), theme } });
       await openHatchery(page);
       const holes = await page.evaluate(() => {

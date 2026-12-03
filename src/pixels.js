@@ -25,13 +25,14 @@
 //   - Every pixel solid or clear. The frog's eyes, the cat's muzzle and Inky's page are
 //     white paint, not holes, and only a real alpha channel says which is which.
 
-import { CREATURES, SPECIES_TIERS, SPECIES_ARCHIVED, SPECIES_FROM } from './creatureArt.js';
+import { CREATURES, SPECIES_TIERS, SPECIES_ARCHIVED, SPECIES_FROM, SPECIES_NOCTURNAL } from './creatureArt.js';
 
 // As the art lists them:
 //   SPECIES_TIERS     each pet's rarity: { species: 'common' | 'rare' | 'legendary' }
 //   SPECIES_FROM      the pets that come from a hidden achievement instead of a store egg
 //   SPECIES_ARCHIVED  the pets no longer found; one already had stays, drawn as ever
-export { SPECIES_TIERS, SPECIES_FROM, SPECIES_ARCHIVED };
+//   SPECIES_NOCTURNAL the pets that sleep by day rather than by night
+export { SPECIES_TIERS, SPECIES_FROM, SPECIES_ARCHIVED, SPECIES_NOCTURNAL };
 
 export const PIXEL_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 

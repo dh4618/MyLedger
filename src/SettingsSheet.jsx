@@ -2,26 +2,26 @@ import React, { useState } from 'react';
 import {
   Plus, X, ChevronRight, Check, Trash2, Pencil, Download, Upload, LogOut, Smile, Sparkles, ChevronDown,
 } from 'lucide-react';
-import { useTheme } from './ThemeProvider';
 import { useLang } from './i18n/LanguageProvider';
 import GoalDetail from './GoalDetail';
 import PasswordSetting from './PasswordSetting';
 import LanguagePage, { LanguageRow } from './LanguagePicker';
+import PreferencesPage, { PreferencesRow } from './PreferencesPage';
 import { GOAL_ICONS, GoalIcon } from './goalIcons';
 import { fromDateStr, formatShortDate } from './dates';
 import { NO_GOAL_ID, NO_GOAL_COLOR } from './goals';
 
-// Settings, behind the header gear: the goals, then language, appearance, backup and
+// Settings, behind the header gear: the goals, then language, preferences, backup and
 // the account. Opening a goal swaps the list for that goal's page.
 //
 // Mounted only while open, so it opens fresh each time — on the list, with nothing
 // half-typed. Backup and sign-out are handed in: both act on every stored key, which
 // is Ledger's to walk, and their sheets sit over this one.
 export default function SettingsSheet({ goals, tasks, onClose, onAddTask, onEditTask, onExport, onImport, onSignOut }) {
-  const { themeId, setThemeId, themes } = useTheme();
   const { t, locale } = useLang();
   const [openGoalId, setOpenGoalId] = useState(null);
   const [showLanguages, setShowLanguages] = useState(false);
+  const [showPreferences, setShowPreferences] = useState(false);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
   const [newKind, setNewKind] = useState('ongoing');
@@ -50,6 +50,8 @@ export default function SettingsSheet({ goals, tasks, onClose, onAddTask, onEdit
 
         {showLanguages ? (
           <LanguagePage onBack={() => setShowLanguages(false)} />
+        ) : showPreferences ? (
+          <PreferencesPage onBack={() => setShowPreferences(false)} />
         ) : openGoalId ? (
           <GoalDetail
             /* Keyed by goal so the expanded-history state starts fresh when you switch
@@ -189,41 +191,7 @@ export default function SettingsSheet({ goals, tasks, onClose, onAddTask, onEdit
             </div>
 
             <div className="dt-manage-section">
-              <div className="dt-field-label" style={{ marginBottom: 10 }}>{t('manage.appearance')}</div>
-              <div className="dt-subfield-label">{t('manage.colourTheme')}</div>
-              <div className="dt-theme-grid">
-                {/* `th`, not `t` — `t` is the translate function in this scope. */}
-                {themes.map((th) => {
-                  const active = th.id === themeId;
-                  return (
-                    <button
-                      key={th.id}
-                      className={`dt-theme-card ${active ? 'active' : ''}`}
-                      onClick={() => setThemeId(th.id)}
-                    >
-                      {/* data-theme on the preview itself, so each card paints in its own
-                          palette straight from theme.css. Repeating the hex here in JS
-                          would be a second copy to keep in step. */}
-                      <div className="dt-theme-preview" data-theme={th.id}>
-                        <div className="dt-theme-preview-card">
-                          <span className="dt-theme-preview-dot" />
-                          <span className="dt-theme-preview-line ink" />
-                          <span className="dt-theme-preview-line muted" />
-                        </div>
-                      </div>
-                      <div className="dt-theme-name">
-                        {t(th.nameKey)}
-                        {active && <Check size={12} strokeWidth={3} />}
-                      </div>
-                      <div className="dt-theme-goals" data-theme={th.id}>
-                        {[1, 2, 3, 4, 5].map((n) => (
-                          <span key={n} className="dt-theme-goal-dot" style={{ background: `var(--goal-${n})` }} />
-                        ))}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              <PreferencesRow onOpen={() => setShowPreferences(true)} />
             </div>
 
             <div className="dt-manage-section">

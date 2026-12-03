@@ -15,6 +15,7 @@ import roomTileRosePineDawn from './assets/art/room_tile_rose_pine_dawn.png';
 import roomTileSwiss from './assets/art/room_tile_swiss.png';
 import roomTileWaIro from './assets/art/room_tile_wa_iro.png';
 import shadow from './assets/art/shadow.png';
+import zzz from './assets/art/zzz.png';
 
 // Every picture, by the name the catalogue and the themes use for it.
 export const PICTURES = {
@@ -28,4 +29,5 @@ export const PICTURES = {
   room_tile_swiss: roomTileSwiss,
   room_tile_wa_iro: roomTileWaIro,
   shadow: shadow,
+  zzz: zzz,
 };

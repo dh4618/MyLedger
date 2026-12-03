@@ -1,6 +1,6 @@
 import { launch, openAppearance, check, report, todayStr, daysAgo, abort } from './harness.mjs';
 
-const THEMES = ['rose-pine-dawn', 'wa-iro', 'dracula', 'swiss'];
+const THEMES = ['light', 'dark'];
 const GID = 'g1';
 
 const seed = () => ({
@@ -29,58 +29,53 @@ async function run() {
   // ---- 1. switching, instantly and without reload ----
   {
     const { browser, page, kv, errors } = await launch({ seed: seed() });
-    check('defaults to Rosé Pine Dawn', await themeOf(page) === 'rose-pine-dawn', await themeOf(page));
+    check('defaults to Light', await themeOf(page) === 'light', await themeOf(page));
     await openAppearance(page);
-    check('the picker is a 2x2 of four cards', await page.locator('.dt-theme-card').count() === 4);
+    check('Preferences offers two cards', await page.locator('.dt-theme-card').count() === 2);
     check('each card previews its own palette',
-      await page.locator('.dt-theme-preview[data-theme]').count() === 4);
+      await page.locator('.dt-theme-preview[data-theme]').count() === 2);
     check('each card shows five goal dots',
       await page.locator('.dt-theme-card').first().locator('.dt-theme-goal-dot').count() === 5);
 
-    for (const name of ['Wa-iro', 'Dracula', 'Swiss', 'Rosé Pine Dawn']) {
-      await page.getByText(name, { exact: true }).click();
+    for (const [name, id] of [['Dark', 'dark'], ['Light', 'light']]) {
+      await page.locator('.dt-theme-name', { hasText: name }).click();
       await page.waitForTimeout(150);
-      const id = await themeOf(page);
-      const expected = THEMES[['Rosé Pine Dawn', 'Wa-iro', 'Dracula', 'Swiss'].indexOf(name)];
-      check(`clicking ${name} applies it with no reload`, id === expected, `${id} != ${expected}`);
+      check(`clicking ${name} applies it with no reload`, await themeOf(page) === id, await themeOf(page));
     }
 
     // Selected card: 2px accent border and a tick.
-    await page.getByText('Dracula', { exact: true }).click();
+    await page.locator('.dt-theme-name', { hasText: 'Dark' }).click();
     await page.waitForTimeout(150);
     const card = page.locator('.dt-theme-card.active');
     check('exactly one card is marked active', await card.count() === 1);
     const bw = await card.evaluate((el) => getComputedStyle(el).borderTopWidth);
     check('the selected card has a 2px border', bw === '2px', bw);
     check('the selected card has a tick', await card.locator('svg').count() >= 1);
+    check('the two share the rose accent, brighter in the dark',
+      (await tok(page, '--accent')).toUpperCase() === '#EC8FA8', await tok(page, '--accent'));
 
     await page.waitForTimeout(900);
-    check('the choice is written to the account', kv.theme === 'dracula', String(kv.theme));
+    check('the choice is written to the account', kv.theme === 'dark', String(kv.theme));
     check('no errors while switching', errors.length === 0, errors.join(' | '));
     await browser.close();
   }
 
   // ---- 2. persistence across a reload ----
   {
-    const { browser, page, errors } = await launch({ seed: { ...seed(), theme: 'swiss' } });
-    check('a saved theme is restored from the account', await themeOf(page) === 'swiss', await themeOf(page));
-    check('Swiss swaps the display font to a grotesque',
-      /Inter/.test(await tok(page, '--font-display')), await tok(page, '--font-display'));
-    // By value, not by spelling: a custom property comes back exactly as written, and a
-    // build is entitled to write -0.02em as -.02em.
-    const tracking = (await tok(page, '--display-tracking')).trim();
-    check('Swiss tightens display tracking', parseFloat(tracking) === -0.02 && /em$/.test(tracking), tracking);
+    const { browser, page, errors } = await launch({ seed: { ...seed(), theme: 'dark' } });
+    check('a saved theme is restored from the account', await themeOf(page) === 'dark', await themeOf(page));
+    check('both themes keep the serif headings', /Fraunces/.test(await tok(page, '--font-display')), await tok(page, '--font-display'));
     await page.reload();
     await page.waitForSelector('.dt-app');
-    check('and survives a reload', await themeOf(page) === 'swiss', await themeOf(page));
+    check('and survives a reload', await themeOf(page) === 'dark', await themeOf(page));
     check('no errors', errors.length === 0, errors.join(' | '));
     await browser.close();
   }
 
   // ---- 3. the pre-React script paints the right colours before boot ----
   {
-    const { browser, page } = await launch({ seed: seed(), local: { 'ledger-theme': 'dracula' } });
-    check('localStorage alone sets the theme before React boots', await themeOf(page) === 'dracula');
+    const { browser, page } = await launch({ seed: seed(), local: { 'ledger-theme': 'dark' } });
+    check('localStorage alone sets the theme before React boots', await themeOf(page) === 'dark');
     const meta = await page.getAttribute('meta[name="theme-color"]', 'content');
     check('theme-color meta tracks the palette background', meta.toUpperCase() === '#282A36', meta);
     const bar = await page.getAttribute('meta[name="apple-mobile-web-app-status-bar-style"]', 'content');
@@ -88,23 +83,48 @@ async function run() {
     await browser.close();
   }
 
-  // ---- 4. the mascot picker is gone (retired by the hatchery) ----
+  // ---- 4. a theme from before there were two carries over ----
   {
-    const { browser, page, errors } = await launch({ seed: { ...seed(), theme: 'swiss' } });
-    await openAppearance(page);
-    check('Appearance offers colours only', await page.locator('.dt-mascot-card').count() === 0);
-    check('the palette picker is intact', await page.locator('.dt-theme-card').count() === 4);
-    check('no errors', errors.length === 0, errors.join(' | '));
-    await browser.close();
+    for (const [old, now] of [['dracula', 'dark'], ['wa-iro', 'light'], ['swiss', 'light'], ['rose-pine-dawn', 'light'], ['mochi', 'light']]) {
+      const { browser, page, kv, errors } = await launch({ seed: { ...seed(), theme: old }, local: { 'ledger-theme': old } });
+      check(`${old} becomes ${now}`, await themeOf(page) === now, await themeOf(page));
+      await page.waitForTimeout(900);
+      check(`and the account is written ${now}`, kv.theme === now, String(kv.theme));
+      check('with no error', errors.length === 0, errors.join(' | '));
+      await browser.close();
+    }
   }
 
-  // ---- 5. a legacy coupled value still falls back cleanly ----
+  // ---- 5. with the time of day ----
   {
-    const { browser, page, errors } = await launch({ seed: { ...seed(), theme: 'mochi' }, local: { 'ledger-theme': 'mochi' } });
-    check('a legacy theme id falls back to the default palette',
-      await themeOf(page) === 'rose-pine-dawn', await themeOf(page));
-    check('and raises no error', errors.length === 0, errors.join(' | '));
-    await browser.close();
+    const at = (h) => new Date(`2026-12-02T${String(h).padStart(2, '0')}:30:00`);
+    const local = { 'ledger-theme': 'light', 'ledger-theme-by-time': 'on' };
+    {
+      const { browser, page } = await launch({ seed: seed(), local, time: at(6) });
+      check('switched on, before 7 it is dark', await themeOf(page) === 'dark', await themeOf(page));
+      await browser.close();
+    }
+    {
+      const { browser, page } = await launch({ seed: seed(), local: { ...local, 'ledger-theme': 'dark' }, time: at(10) });
+      check('and at 10 it is light, whatever was picked by hand', await themeOf(page) === 'light', await themeOf(page));
+      await openAppearance(page);
+      check('the cards cannot be picked meanwhile', await page.locator('.dt-theme-card[disabled]').count() === 2);
+      await page.locator('[data-pref="byTime"]').click();
+      await page.waitForTimeout(200);
+      check('switched off, the hand-picked one comes back', await themeOf(page) === 'dark', await themeOf(page));
+      await browser.close();
+    }
+    {
+      const { browser, page, kv } = await launch({ seed: seed() });
+      await openAppearance(page);
+      check('off to begin with', !(await page.locator('[data-pref="byTime"] input').isChecked()));
+      await page.locator('[data-pref="byTime"]').click();
+      await page.locator('[data-pref="petsSleep"]').click();
+      await page.waitForTimeout(900);
+      check('both switches are written to the account', kv.themeByTime === 'on' && kv.petsSleep === 'on',
+        JSON.stringify({ themeByTime: kv.themeByTime, petsSleep: kv.petsSleep }));
+      await browser.close();
+    }
   }
 
   // ---- 6. week-strip dates are never link blue ----
@@ -129,7 +149,7 @@ async function run() {
 
   // ---- 7. goal colours come from the palette, not stored hex ----
   {
-    const { browser, page } = await launch({ seed: { ...seed(), theme: 'dracula' } });
+    const { browser, page } = await launch({ seed: { ...seed(), theme: 'dark' } });
     await page.locator('.dt-settings-btn').first().click();
     await page.waitForSelector('.dt-goal-edit-row');
     const badges = await page.locator('.dt-goal-badge-btn').all();
@@ -137,7 +157,7 @@ async function run() {
     for (const b of badges.slice(0, 5)) {
       seen.push(await b.evaluate((el) => getComputedStyle(el).backgroundColor));
     }
-    // Dracula's goal-1 is #8BE9FD. The stale stored hex was #3F5A44.
+    // Dark's goal-1 is #8BE9FD. The stale stored hex was #3F5A44.
     check('the first goal takes goal-1 from the active palette',
       seen[0] === 'rgb(139, 233, 253)', seen[0]);
     check('no goal shows the stale stored hex',
