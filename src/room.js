@@ -21,12 +21,12 @@ import { roomOf } from './game';
 
 import { PICTURES } from './artPictures';
 
-// One tile per colour theme, for the wallpaper that follows the theme, by theme id: the
-// tiles drawn for Swiss and Dracula, which Light and Dark grew from. A bought wallpaper
-// would bring a single picture and sit in ROOM_ART like everything else.
+// One tile per colour theme, for the wall and floor that follow the theme, by theme id: one
+// neutral room, by day for Light and by night for Dark. A bought wallpaper would bring a
+// single picture and sit in ROOM_ART like everything else.
 export const ROOM_TILES = {
-  light: PICTURES.room_tile_swiss,
-  dark: PICTURES.room_tile_dracula,
+  light: PICTURES.room_tile_light,
+  dark: PICTURES.room_tile_dark,
 };
 
 // Every picture, by the name items.js refers to it by.

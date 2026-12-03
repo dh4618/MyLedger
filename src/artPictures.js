@@ -10,10 +10,8 @@ import cushion from './assets/art/cushion.png';
 import heart from './assets/art/heart.png';
 import nestBack from './assets/art/nest_back.png';
 import nestFront from './assets/art/nest_front.png';
-import roomTileDracula from './assets/art/room_tile_dracula.png';
-import roomTileRosePineDawn from './assets/art/room_tile_rose_pine_dawn.png';
-import roomTileSwiss from './assets/art/room_tile_swiss.png';
-import roomTileWaIro from './assets/art/room_tile_wa_iro.png';
+import roomTileDark from './assets/art/room_tile_dark.png';
+import roomTileLight from './assets/art/room_tile_light.png';
 import shadow from './assets/art/shadow.png';
 import zzz from './assets/art/zzz.png';
 
@@ -24,10 +22,8 @@ export const PICTURES = {
   heart: heart,
   nest_back: nestBack,
   nest_front: nestFront,
-  room_tile_dracula: roomTileDracula,
-  room_tile_rose_pine_dawn: roomTileRosePineDawn,
-  room_tile_swiss: roomTileSwiss,
-  room_tile_wa_iro: roomTileWaIro,
+  room_tile_dark: roomTileDark,
+  room_tile_light: roomTileLight,
   shadow: shadow,
   zzz: zzz,
 };

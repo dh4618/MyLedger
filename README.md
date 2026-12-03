@@ -860,7 +860,7 @@ these are generated, never edited by hand:
 - `src/creatureArt.js` — the creatures as data: a palette plus one string per row, in named
   animations (an egg's `idle` and `wobble`; everyone else's `idle`, `blink` and `pet`)
 - `src/artPictures.js` and `src/assets/art/` — the pictures, by the snake_case names the
-  catalogue uses (`nest_back`, `room_tile_wa_iro`)
+  catalogue uses (`nest_back`, `room_tile_light`)
 
 `src/pixels.js` builds the sixteen sprites the app draws from `creatureArt.js` — three frames
 each: `rows` (idle), `alt` (blink, or an egg's first wobble) and `happy` (pet, or the second
